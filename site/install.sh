@@ -39,8 +39,9 @@ sha256_check() {
 }
 
 verify_checksum() (
-  cd "$1"
-  grep " $2\$" checksums.txt | sha256_check >/dev/null 2>&1
+  cd "$1" &&
+    checksum_entry="$(grep -E "^[0-9a-f]{64}  $2\$" checksums.txt)" &&
+    echo "$checksum_entry" | sha256_check >/dev/null 2>&1
 )
 
 print_path_hint() {
