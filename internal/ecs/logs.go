@@ -147,17 +147,26 @@ func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGr
 const lateEventOverlap = time.Minute
 
 type taskLogFollower struct {
-	client          *cloudwatchlogs.Client
-	logGroup        string
-	logStreamName   string
-	startTime       int64
-	latestTimestamp int64
-	seenEventIDs    map[string]struct{}
-	onLog           func(LogEntry)
+	client        *cloudwatchlogs.Client
+	logGroup      string
+	logStreamName string
+	startTime     int64
+	readUpTo      int64
+	seenEventIDs  map[string]struct{}
+	onLog         func(LogEntry)
 }
 
 func (f *taskLogFollower) emitRecent(ctx context.Context) error {
-	return f.emitUnseenSince(ctx, max(f.startTime, f.latestTimestamp-lateEventOverlap.Milliseconds()))
+	readStartedAt := time.Now().UnixMilli()
+
+	err := f.emitUnseenSince(ctx, max(f.startTime, f.readUpTo-lateEventOverlap.Milliseconds()))
+	if err != nil {
+		return err
+	}
+
+	f.readUpTo = max(f.readUpTo, readStartedAt)
+
+	return nil
 }
 
 func (f *taskLogFollower) emitRemaining(ctx context.Context) error {
@@ -171,7 +180,7 @@ func (f *taskLogFollower) emitUnseenSince(ctx context.Context, since int64) erro
 		}
 
 		f.seenEventIDs[eventID] = struct{}{}
-		f.latestTimestamp = max(f.latestTimestamp, entry.Timestamp)
+		f.readUpTo = max(f.readUpTo, entry.Timestamp)
 		f.onLog(entry)
 	})
 }

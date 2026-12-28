@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
@@ -20,8 +21,9 @@ type fakeEvent struct {
 }
 
 type fakeCloudWatch struct {
-	events        []fakeEvent
-	streamMissing bool
+	events              []fakeEvent
+	streamMissing       bool
+	requestedStartTimes []int64
 }
 
 func (f *fakeCloudWatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +47,8 @@ func (f *fakeCloudWatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	f.requestedStartTimes = append(f.requestedStartTimes, request.StartTime)
 
 	matching := slices.DeleteFunc(slices.Clone(f.events), func(event fakeEvent) bool {
 		return event.Timestamp < request.StartTime
@@ -121,7 +125,8 @@ func TestFollowerReadsAllPagesAndKeepsIdenticalMessages(t *testing.T) {
 func TestFollowerEmitsLateEventsOnce(t *testing.T) {
 	t.Parallel()
 
-	fake := &fakeCloudWatch{events: []fakeEvent{event("1", "start", 2_000), event("2", "later", 200_000)}}
+	now := time.Now().UnixMilli()
+	fake := &fakeCloudWatch{events: []fakeEvent{event("1", "start", now-300_000), event("2", "later", now-1_000)}}
 	follower, messages := newTestFollower(t, fake)
 
 	err := follower.emitRecent(t.Context())
@@ -129,7 +134,7 @@ func TestFollowerEmitsLateEventsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fake.events = append(fake.events, event("3", "late within overlap", 199_000), event("4", "late before overlap", 3_000))
+	fake.events = append(fake.events, event("3", "late within overlap", now-10_000), event("4", "late before overlap", now-200_000))
 
 	err = follower.emitRecent(t.Context())
 	if err != nil {
@@ -165,4 +170,46 @@ func TestFollowerRecoversWhenStreamAppears(t *testing.T) {
 	}
 
 	assertMessages(t, messages, "start")
+}
+
+func TestFollowerStopsRereadingOldEventsWhenTaskIsQuiet(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeCloudWatch{events: []fakeEvent{event("1", "burst", 2_000)}}
+	follower, messages := newTestFollower(t, fake)
+	firstReadStartedAt := time.Now().UnixMilli()
+
+	for range 2 {
+		err := follower.emitRecent(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertMessages(t, messages, "burst")
+
+	if len(fake.requestedStartTimes) != 2 {
+		t.Fatalf("got %d requests, want 2", len(fake.requestedStartTimes))
+	}
+
+	oldestExpected := firstReadStartedAt - lateEventOverlap.Milliseconds()
+	if got := fake.requestedStartTimes[1]; got < oldestExpected {
+		t.Fatalf("second read started at %d, want at least %d", got, oldestExpected)
+	}
+}
+
+func TestFollowerKeepsCutoffAfterFailedRead(t *testing.T) {
+	t.Parallel()
+
+	follower, _ := newTestFollower(t, &fakeCloudWatch{streamMissing: true})
+	follower.readUpTo = 5_000
+
+	err := follower.emitRecent(t.Context())
+	if err == nil {
+		t.Fatal("expected an error while the stream is missing")
+	}
+
+	if follower.readUpTo != 5_000 {
+		t.Fatalf("cutoff moved to %d after a failed read", follower.readUpTo)
+	}
 }
