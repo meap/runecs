@@ -2,7 +2,11 @@
 
 # run(ECS)
 
-<p align="center">Effortlessly run tasks and manage your services on AWS ECS.</p>
+**Manage AWS ECS with simple commands.**
+
+An open-source CLI for managing tasks and services across your ECS clusters.
+
+[runecs.org](https://runecs.org)
 
 [![GitHub release (**latest** by date)](https://img.shields.io/github/v/release/meap/runecs?logo=GitHub)](https://github.com/meap/runecs/releases)
 [![GitHub all releases](https://img.shields.io/github/downloads/meap/runecs/total?label=all%20time%20downloads)](https://github.com/meap/runecs/releases/)
@@ -10,11 +14,13 @@
 
 </div>
 
-<p>
-    <img src="./images/demo.gif" width="100%" alt="RunECS - Simplified AWS ECS run task demonstration">
-</p>
-
----
+```console
+$ runecs run "bin/rails db:migrate" -w --service staging/web
+== 20261214091200 AddIndexToUsers: migrating ==================
+-- add_index(:users, :email, {unique: true})
+   -> 0.0124s
+== 20261214091200 AddIndexToUsers: migrated (0.0124s) =========
+```
 
 ## Installation
 
@@ -53,100 +59,102 @@ docker run \
 
 ## Configuration
 
-### AWS Credentials
+RunECS uses your AWS credentials from environment variables or a profile selected with `--profile`. See [AWS Authentication](docs/aws-authentication.md) for details.
 
-RunECS supports multiple methods for AWS authentication. See [AWS Authentication](docs/aws-authentication.md) for detailed configuration options.
+Commands that target a service take it as `--service cluster/service`, for example `--service staging/web`.
 
-## Key Features
+## Commands
 
-Run `runecs --help` to see all available commands. The examples below demonstrate common use cases.
+Run `runecs --help` to see all available commands.
 
-### Deploy a Specific Docker Image Tag
+### Run a task
 
-Deploy a specific Docker image tag or commit SHA to an ECS service. Use this feature for rollbacks to known-good versions or deploying specific builds:
-
-```bash
-runecs deploy --service mycanvas-ecs-staging-cluster/web -i 9cd43549f03faf9bbc0ddc3eba8585f00098b240
-```
-
-### Run One-Off Commands in ECS
-
-Execute one-off commands directly in the ECS environment. This makes database migrations, maintenance tasks, and debugging ideal within configured VPC and security groups. Commands execute with the same network access, environment variables, and IAM permissions as the services:
+Run a one-off command, such as a database migration, with the same network access, environment variables, and IAM permissions as the service:
 
 ```bash
-runecs run "echo \"HELLO WORLD\"" -w --service mycanvas-ecs-staging-cluster/web
+runecs run "bin/rails db:migrate" -w --service staging/web
 ```
 
-**RunECS supports both AWS Fargate and EC2 capacity providers.** The tool automatically selects the appropriate launch type based on service configuration. When you use the `-w` flag, RunECS waits for task completion and streams full output to the terminal. This approach works well for interactive debugging and migration scripts.
+With `-w`, RunECS streams the task output and waits for it to finish. Both AWS Fargate and EC2 capacity providers are supported; the launch type is selected from the service configuration.
 
-#### CPU and Memory Overrides
-
-One-off tasks often need different resources than the service defaults. A database migration might require more memory, while a lightweight health check needs far less CPU. Use the `--cpu` and `--memory` flags to override resource allocation per task without modifying the task definition:
+Override task resources with `--cpu` and `--memory` without modifying the task definition:
 
 ```bash
-# Run a memory-intensive migration with 4 GB of memory
-runecs run "bin/rails db:migrate" -w --memory 4GB --service mycanvas-ecs-staging-cluster/web
-
-# Run a CPU-intensive data export with 1024 CPU units
-runecs run "bin/export" -w --cpu 1024 --service mycanvas-ecs-staging-cluster/web
+runecs run "bin/rails db:migrate" -w --cpu 1024 --memory 4GB --service staging/web
 ```
 
-The `--cpu` (`-c`) flag accepts CPU units as integers (e.g., 256, 512, 1024). The `--memory` (`-m`) flag accepts values in MiB (e.g., 512, 1024) or with a GB suffix (e.g., 1GB, 2GB).
+`--cpu` (`-c`) accepts CPU units (e.g., 256, 512, 1024). `--memory` (`-m`) accepts MiB (e.g., 512, 1024) or a GB suffix (e.g., 1GB, 2GB).
 
-### Scale ECS Services
+### Stream logs
 
-Adjust the desired count of tasks for an ECS service instantly:
+Stream CloudWatch logs from the service with `-f`, or leave it out to see the last hour:
 
 ```bash
-runecs scale 5 --service mycanvas-ecs-staging-cluster/web
+runecs logs -f --service staging/web
 ```
 
-This command directly modifies the service's desired count using `UpdateService`, providing immediate scaling without creating task sets or managing deployment configurations.
+### List services
 
-### View ECS Service Logs
-
-Access CloudWatch logs for your ECS services with built-in streaming capabilities:
+List services across all clusters in the current AWS region. Add `--all` to include running tasks:
 
 ```bash
-runecs logs --service mycanvas-ecs-staging-cluster/web
+runecs list
 ```
 
-For real-time log monitoring, use the follow flag to stream logs as they are generated:
+### Deploy an image
+
+Create a new task definition revision from a Docker tag or commit SHA and update the service. Use it to ship a specific build or roll back to a known-good version:
 
 ```bash
-runecs logs -f --service mycanvas-ecs-staging-cluster/web
+runecs deploy -i v2.4.0 --service staging/web
 ```
 
-RunECS automatically discovers CloudWatch log groups and streams associated with your service. The tool fetches logs from all running tasks and displays them chronologically. Without the follow flag, it shows logs from the last hour. With follow mode, it provides real-time streaming until interrupted.
+### Scale a service
 
-### Restart ECS Services
-
-Restart ECS services gracefully without downtime, or force immediate task termination when required:
+Set the desired task count without changing the task definition:
 
 ```bash
-runecs restart --service mycanvas-ecs-staging-cluster/addrp
+runecs scale 5 --service staging/web
 ```
 
-By default, RunECS performs a rolling restart. Tasks get replaced one by one to maintain service availability. For immediate task termination (such as clearing stuck processes or forcing configuration reloads), use the `--kill` flag to terminate all tasks at once. The service then spawns replacements according to the desired count.
+### Restart services
 
-To restart every service in a cluster at once, use the `--cluster` flag instead of `--service`:
+Perform a rolling restart of a service, and wait until the new tasks are running:
 
 ```bash
-runecs restart --cluster mycanvas-ecs-staging-cluster
+runecs restart --wait --service staging/web
 ```
 
-Services are restarted sequentially, and the `--kill` flag applies to all of them. A failure in one service does not stop the others; the command reports failed services and exits with a non-zero status if any restart failed.
-
-To block until the new tasks are running, add the `--wait` flag (works with both `--service` and `--cluster`):
+Use `--cluster` instead of `--service` to restart every service in a cluster:
 
 ```bash
-runecs restart --wait --service mycanvas-ecs-staging-cluster/addrp
+runecs restart --cluster staging
 ```
 
-RunECS tracks the new deployment and exits once its rollout completes. It exits with a non-zero status if the deployment fails, is rolled back by the circuit breaker, or does not finish within 30 minutes. In cluster mode, all services are restarted first and then awaited together. Waiting is not supported with `--kill`; in that case RunECS prints a warning and does not wait.
+- `--wait` exits with a non-zero status if the deployment fails, is rolled back by the circuit breaker, or does not finish within 30 minutes. With `--cluster`, all services are restarted first and then awaited together.
+- `--kill` terminates all running tasks at once instead of a rolling restart; ECS then starts replacements. It cannot be combined with `--wait`: RunECS prints a warning and does not wait.
+- With `--cluster`, services are restarted sequentially. A failure in one service does not stop the others; failed services are reported and the command exits with a non-zero status.
+
+### View revisions
+
+Check which images your active task definitions reference. Use `--last` to limit the list:
+
+```bash
+runecs revisions --last 3 --service staging/web
+```
+
+### Prune revisions
+
+Deregister old task definitions. Preview the cleanup with `--dry-run` first:
+
+```bash
+runecs prune --dry-run --keep-last 2 --service staging/web
+```
+
+`--keep-last` keeps the most recent N definitions (default 50). `--keep-days` also keeps definitions newer than N days.
 
 ## FAQ
 
 #### How does this differ from AWS CLI?
 
-While AWS CLI offers comprehensive control over ECS clusters, its extensive feature set can introduce significant complexity for everyday tasks. RunECS streamlines common ECS operations by focusing on the workflows developers use most frequently, providing an intuitive and efficient command-line experience without sacrificing functionality.
+AWS CLI covers the entire ECS API, so everyday tasks often take several calls and long parameters. RunECS covers only the common workflows, each with a single command.
