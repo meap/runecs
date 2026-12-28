@@ -61,9 +61,9 @@ homebrew_casks:
     # The darwin binary is not notarized; strip the quarantine flag so Gatekeeper doesn't block it.
     hooks:
       post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/runecs"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/runecs"]
           end
     commit_author:
       name: meap
