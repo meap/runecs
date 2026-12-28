@@ -58,10 +58,12 @@ type ExecuteResult struct {
 	Finished          bool
 	LogGroup          string
 	LogStreamPrefix   string
+	LogStreamName     string
+	ContainerName     string
 }
 
 func (r *ExecuteResult) HasCloudWatchLogs() bool {
-	return r.LogGroup != "" && r.LogStreamPrefix != ""
+	return r.LogGroup != ""
 }
 
 // RevisionEntry represents a single task definition revision

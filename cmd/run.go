@@ -138,6 +138,10 @@ func runHandler(cmd *cobra.Command, args []string) error {
 		cmd.Println(entry.StreamName, entry.Message)
 	})
 
+	if result.Finished && result.HasCloudWatchLogs() && result.LogStreamName == "" {
+		cmd.Println("Warning: the CloudWatch log stream of the task could not be determined, task output was not shown")
+	}
+
 	if result.Finished {
 		cmd.Printf("Task %s finished\n", result.TaskArn)
 	}

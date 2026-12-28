@@ -71,51 +71,63 @@ func isMissing(failure types.Failure) bool {
 	return aws.ToString(failure.Reason) == "MISSING"
 }
 
-func checkTaskStatus(ctx context.Context, cluster string, client *ecs.Client, task string) (bool, error) {
+func containerRuntimeID(containers []types.Container, containerName string) string {
+	for _, container := range containers {
+		if aws.ToString(container.Name) == containerName {
+			return aws.ToString(container.RuntimeId)
+		}
+	}
+
+	return ""
+}
+
+func checkTaskStatus(ctx context.Context, cluster string, client *ecs.Client, task, containerName string) (bool, string, error) {
 	output, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{
 		Cluster: &cluster,
 		Tasks:   []string{task},
 	})
 
 	if err != nil {
-		return false, fmt.Errorf("failed to describe task: %w", err)
+		return false, "", fmt.Errorf("failed to describe task: %w", err)
 	}
 
 	// The ECS API is eventually consistent: a task that RunTask just started
 	// may be reported as MISSING for a short while.
 	if slices.ContainsFunc(output.Failures, isMissing) {
-		return false, errTaskNotVisible
+		return false, "", errTaskNotVisible
 	}
 
 	taskInfo, err := utils.SafeGetFirstPtr(output.Tasks, "no tasks found in response")
 	if err != nil {
-		return false, fmt.Errorf("failed to get task information: %w", err)
+		return false, "", fmt.Errorf("failed to get task information: %w", err)
 	}
 
+	runtimeID := containerRuntimeID(taskInfo.Containers, containerName)
+
 	if taskInfo.LastStatus == nil {
-		return false, errors.New("task has no status information")
+		return false, runtimeID, errors.New("task has no status information")
 	}
 
 	if *taskInfo.LastStatus == "STOPPED" {
 		container, err := utils.SafeGetFirstPtr(taskInfo.Containers, "no containers found in task")
 		if err != nil {
-			return false, fmt.Errorf("failed to get container information: %w", err)
+			return false, runtimeID, fmt.Errorf("failed to get container information: %w", err)
 		}
 
 		if container.ExitCode == nil {
-			return false, errors.New("stopped container has no exit code")
+			return false, runtimeID, errors.New("stopped container has no exit code")
 		}
 
 		if taskInfo.TaskArn == nil {
-			return false, errors.New("task has no ARN")
+			return false, runtimeID, errors.New("task has no ARN")
 		}
 
 		if exitCode := *container.ExitCode; exitCode != 0 {
-			return true, fmt.Errorf("task %s failed with exit code %d", *taskInfo.TaskArn, exitCode)
+			return true, runtimeID, fmt.Errorf("task %s failed with exit code %d", *taskInfo.TaskArn, exitCode)
 		}
 	}
 
-	return *taskInfo.LastStatus == "STOPPED", nil
+	return *taskInfo.LastStatus == "STOPPED", runtimeID, nil
 }
 
 // logDeliveryGracePeriod is how long we wait after the task reaches STOPPED
@@ -154,12 +166,15 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 	startTimeMillis := time.Now().Add(-time.Minute).UnixMilli()
 
 	logs := &taskLogFollower{
-		client:        clients.CloudWatchLogs,
-		logGroup:      result.LogGroup,
-		logStreamName: fmt.Sprintf("%s/%s", result.LogStreamPrefix, taskID),
-		startTime:     startTimeMillis,
-		seenEventIDs:  map[string]struct{}{},
-		onLog:         onLog,
+		client:       clients.CloudWatchLogs,
+		logGroup:     result.LogGroup,
+		startTime:    startTimeMillis,
+		seenEventIDs: map[string]struct{}{},
+		onLog:        onLog,
+	}
+
+	if result.LogStreamPrefix != "" {
+		result.LogStreamName = fmt.Sprintf("%s/%s/%s", result.LogStreamPrefix, result.ContainerName, taskID)
 	}
 
 	fmt.Println("Waiting for task to complete... Press CTRL+C to stop waiting (task will continue running).")
@@ -181,8 +196,15 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 		default:
 		}
 
-		stopped, err := checkTaskStatus(ctx, cluster, clients.ECS, taskArn)
+		stopped, runtimeID, err := checkTaskStatus(ctx, cluster, clients.ECS, taskArn, result.ContainerName)
 		delay := taskStatusPollInterval
+
+		if result.LogStreamName == "" {
+			result.LogStreamName = runtimeID
+		}
+
+		logs.logStreamName = result.LogStreamName
+		canReadLogs := result.HasCloudWatchLogs() && result.LogStreamName != ""
 
 		switch {
 		case errors.Is(err, errTaskNotVisible) && !seen:
@@ -207,7 +229,7 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 
 		nextPoll := time.After(delay)
 
-		if result.HasCloudWatchLogs() {
+		if canReadLogs {
 			readCtx, cancelRead := context.WithTimeout(ctx, delay)
 			err = logs.emitRecent(readCtx)
 
@@ -225,7 +247,7 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 		}
 	}
 
-	if !result.HasCloudWatchLogs() {
+	if !result.HasCloudWatchLogs() || result.LogStreamName == "" {
 		return taskErr
 	}
 
@@ -376,10 +398,8 @@ func Execute(ctx context.Context, clients *AWSClients, cluster, service string, 
 		NewTaskDefCreated: newTaskDefCreated,
 		Finished:          false,
 		LogGroup:          tdef.LogGroup,
-	}
-
-	if tdef.LogStreamPrefix != "" {
-		result.LogStreamPrefix = fmt.Sprintf("%s/%s", tdef.LogStreamPrefix, tdef.Name)
+		LogStreamPrefix:   tdef.LogStreamPrefix,
+		ContainerName:     tdef.Name,
 	}
 
 	return result, nil

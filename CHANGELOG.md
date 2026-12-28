@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `run --wait` no longer fails after a successful task when its task definition has no CloudWatch logging configured. It prints a warning and exits according to the task's exit code.
+- `run --wait` now finds the logs of EC2 tasks that use the `awslogs` driver without `awslogs-stream-prefix`.
 - `logs` no longer cuts off the output of services that logged more in the last hour than CloudWatch returns in one page.
 - `logs` now fails with the underlying error when CloudWatch logs cannot be read completely (e.g. missing permissions or throttling). Entries printed before the failure stay on screen and the error says that the output is incomplete. Previously it ignored the error and could report that no logs were found.
 - `runecs version` in the Docker image now prints the release version instead of "No version provided".
