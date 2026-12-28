@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"sort"
 	"syscall"
 	"time"
 
@@ -60,27 +59,29 @@ func showLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients, 
 	cmd.Printf("Fetching logs from the last hour for service %s...\n", boldStyle.Render(cluster+"/"+service))
 
 	oneHourAgo := time.Now().Add(-time.Hour).Unix() * 1000
-	logs, err := ecs.GetServiceLogs(ctx, clients, cluster, service, &oneHourAgo)
+	displayedCount := 0
+
+	err := ecs.StreamServiceLogs(ctx, clients, cluster, service, &oneHourAgo, func(log ecs.LogEntry) {
+		timestamp := time.Unix(log.Timestamp/1000, (log.Timestamp%1000)*1000000)
+		cmd.Printf("%s %s\n", timestamp.Format("2006-01-02 15:04:05"), log.Message)
+
+		displayedCount++
+	})
+	if err != nil && displayedCount > 0 {
+		return fmt.Errorf("log output for service %s/%s is incomplete, stopped after %d entries: %w", cluster, service, displayedCount, err)
+	}
+
 	if err != nil {
 		return fmt.Errorf("failed to get logs for service %s/%s: %w", cluster, service, err)
 	}
 
-	if len(logs) == 0 {
+	if displayedCount == 0 {
 		cmd.Println("No logs found in the last hour")
 
 		return nil
 	}
 
-	sort.Slice(logs, func(i, j int) bool {
-		return logs[i].Timestamp < logs[j].Timestamp
-	})
-
-	for _, log := range logs {
-		timestamp := time.Unix(log.Timestamp/1000, (log.Timestamp%1000)*1000000)
-		cmd.Printf("%s %s\n", timestamp.Format("2006-01-02 15:04:05"), log.Message)
-	}
-
-	cmd.Printf("\nDisplayed %d log entries\n", len(logs))
+	cmd.Printf("\nDisplayed %d log entries\n", displayedCount)
 
 	return nil
 }

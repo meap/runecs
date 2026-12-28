@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -67,19 +68,19 @@ func getLogStreamPrefix(ctx context.Context, client *ecs.Client, taskDefinitionA
 	return logGroup, logStreamPrefix, containerName, nil
 }
 
-func GetServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64) ([]LogEntry, error) {
+func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64, onLog func(LogEntry)) error {
 	latestTaskDefArn, err := latestTaskDefinitionArn(ctx, cluster, service, clients.ECS)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
+		return fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
 	}
 
 	logGroup, logStreamPrefix, containerName, err := getLogStreamPrefix(ctx, clients.ECS, latestTaskDefArn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get log configuration: %w", err)
+		return fmt.Errorf("failed to get log configuration: %w", err)
 	}
 
 	if logGroup == "" || logStreamPrefix == "" {
-		return nil, fmt.Errorf("service %s does not have CloudWatch logging configured", service)
+		return fmt.Errorf("service %s does not have CloudWatch logging configured", service)
 	}
 
 	input := &ecs.ListTasksInput{
@@ -89,49 +90,80 @@ func GetServiceLogs(ctx context.Context, clients *AWSClients, cluster, service s
 
 	listTasksOutput, err := clients.ECS.ListTasks(ctx, input)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list tasks for service %s: %w", service, err)
+		return fmt.Errorf("failed to list tasks for service %s: %w", service, err)
 	}
 
 	if len(listTasksOutput.TaskArns) == 0 {
-		return nil, fmt.Errorf("no running tasks found for service %s", service)
+		return fmt.Errorf("no running tasks found for service %s", service)
 	}
 
-	var allLogs []LogEntry
+	var logStreamNames []string
 	for _, taskArn := range listTasksOutput.TaskArns {
 		processID, err := extractARNResource(taskArn)
 		if err != nil {
 			continue // Skip tasks with invalid ARNs
 		}
 
-		logStreamName := fmt.Sprintf("%s/%s/%s", logStreamPrefix, containerName, processID)
+		logStreamNames = append(logStreamNames, fmt.Sprintf("%s/%s/%s", logStreamPrefix, containerName, processID))
+	}
 
-		err = forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, logStreamName, startTime, func(_ string, entry LogEntry) {
-			allLogs = append(allLogs, entry)
+	if len(logStreamNames) == 0 {
+		return nil
+	}
+
+	emitted := false
+	emit := func(_ string, entry LogEntry) {
+		emitted = true
+
+		onLog(entry)
+	}
+
+	err = forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, logStreamNames, startTime, emit)
+	if _, notFound := errors.AsType[*types.ResourceNotFoundException](err); !notFound || emitted {
+		return err
+	}
+
+	existingNames, err := existingLogStreams(ctx, clients.CloudWatchLogs, logGroup, logStreamNames)
+	if err != nil || len(existingNames) == 0 {
+		return err
+	}
+
+	return forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, existingNames, startTime, emit)
+}
+
+func existingLogStreams(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup string, logStreamNames []string) ([]string, error) {
+	var existingNames []string
+
+	for _, name := range logStreamNames {
+		output, err := cwClient.DescribeLogStreams(ctx, &cloudwatchlogs.DescribeLogStreamsInput{
+			LogGroupName:        aws.String(logGroup),
+			LogStreamNamePrefix: aws.String(name),
 		})
-
-		if _, streamNotFound := errors.AsType[*types.ResourceNotFoundException](err); streamNotFound {
-			continue
+		if err != nil {
+			return nil, fmt.Errorf("failed to describe log stream %s: %w", name, err)
 		}
 
-		if err != nil {
-			return nil, err
+		if slices.ContainsFunc(output.LogStreams, func(stream types.LogStream) bool {
+			return aws.ToString(stream.LogStreamName) == name
+		}) {
+			existingNames = append(existingNames, name)
 		}
 	}
 
-	return allLogs, nil
+	return existingNames, nil
 }
 
-func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup, logStreamName string, startTime *int64, handle func(eventID string, entry LogEntry)) error {
+func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup string, logStreamNames []string, startTime *int64, handle func(eventID string, entry LogEntry)) error {
 	paginator := cloudwatchlogs.NewFilterLogEventsPaginator(cwClient, &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName:   aws.String(logGroup),
-		LogStreamNames: []string{logStreamName},
+		LogStreamNames: logStreamNames,
 		StartTime:      startTime,
 	})
 
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx)
 		if err != nil {
-			return fmt.Errorf("failed to fetch log events from stream %s: %w", logStreamName, err)
+			return fmt.Errorf("failed to fetch log events from log group %s: %w", logGroup, err)
 		}
 
 		for _, event := range page.Events {
@@ -180,7 +212,7 @@ func (f *taskLogFollower) emitRemaining(ctx context.Context) error {
 }
 
 func (f *taskLogFollower) emitUnseenSince(ctx context.Context, since int64) error {
-	return forEachLogEvent(ctx, f.client, f.logGroup, f.logStreamName, &since, func(eventID string, entry LogEntry) {
+	return forEachLogEvent(ctx, f.client, f.logGroup, []string{f.logStreamName}, &since, func(eventID string, entry LogEntry) {
 		if _, seen := f.seenEventIDs[eventID]; seen {
 			return
 		}
