@@ -3,14 +3,18 @@ package ecs
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/ecs"
 )
 
 type fakeEvent struct {
@@ -71,6 +75,21 @@ func (f *fakeCloudWatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func newTestClients(endpoint string) *AWSClients {
+	credentials := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, nil
+	})
+
+	return &AWSClients{
+		ECS: ecs.New(ecs.Options{
+			BaseEndpoint: aws.String(endpoint), Region: "eu-west-1", Credentials: credentials,
+		}),
+		CloudWatchLogs: cloudwatchlogs.New(cloudwatchlogs.Options{
+			BaseEndpoint: aws.String(endpoint), Region: "eu-west-1", Credentials: credentials,
+		}),
+	}
+}
+
 func newTestFollower(t *testing.T, fake *fakeCloudWatch) (*taskLogFollower, *[]string) {
 	t.Helper()
 
@@ -80,13 +99,7 @@ func newTestFollower(t *testing.T, fake *fakeCloudWatch) (*taskLogFollower, *[]s
 	messages := &[]string{}
 
 	return &taskLogFollower{
-		client: cloudwatchlogs.New(cloudwatchlogs.Options{
-			BaseEndpoint: aws.String(server.URL),
-			Region:       "eu-west-1",
-			Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, nil
-			}),
-		}),
+		client:        newTestClients(server.URL).CloudWatchLogs,
 		logGroup:      "group",
 		logStreamName: "stream",
 		startTime:     1_000,
@@ -211,5 +224,141 @@ func TestFollowerKeepsCutoffAfterFailedRead(t *testing.T) {
 
 	if follower.readUpTo != 5_000 {
 		t.Fatalf("cutoff moved to %d after a failed read", follower.readUpTo)
+	}
+}
+
+const (
+	firstTaskStream  = "prefix/app/first"
+	secondTaskStream = "prefix/app/second"
+)
+
+type logPageRequest struct {
+	LogStreamNames []string `json:"logStreamNames"`
+	NextToken      string   `json:"nextToken"`
+}
+
+type fakeServiceWithTwoTasks struct {
+	logPage         func(r *http.Request, stream, nextToken string) (int, string)
+	readLogsStreams []string
+}
+
+func (f *fakeServiceWithTwoTasks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return
+	}
+
+	_, operation, _ := strings.Cut(r.Header.Get("X-Amz-Target"), ".")
+	status, response := http.StatusOK, ""
+
+	switch operation {
+	case "DescribeServices":
+		response = `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`
+	case "ListTaskDefinitions":
+		response = `{"taskDefinitionArns":["arn:aws:ecs:eu-west-1:1:task-definition/web:1"]}`
+	case "DescribeTaskDefinition":
+		response = `{"taskDefinition":{"family":"web","containerDefinitions":[{"name":"app","logConfiguration":{
+			"logDriver":"awslogs","options":{"awslogs-group":"group","awslogs-stream-prefix":"prefix"}}}]}}`
+	case "ListTasks":
+		response = `{"taskArns":["arn:aws:ecs:eu-west-1:1:task/c/first","arn:aws:ecs:eu-west-1:1:task/c/second"]}`
+	case "FilterLogEvents":
+		var request logPageRequest
+
+		err = json.Unmarshal(body, &request)
+		if err != nil {
+			return
+		}
+
+		stream := request.LogStreamNames[0]
+		f.readLogsStreams = append(f.readLogsStreams, stream)
+		status, response = f.logPage(r, stream, request.NextToken)
+	}
+
+	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(response))
+}
+
+func getTestServiceLogs(ctx context.Context, t *testing.T, fake *fakeServiceWithTwoTasks) ([]LogEntry, error) {
+	t.Helper()
+
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+
+	return GetServiceLogs(ctx, newTestClients(server.URL), "c", "web", nil)
+}
+
+func firstPageWithMore(stream string) (int, string) {
+	return http.StatusOK, `{"nextToken":"more","events":[{"eventId":"1","logStreamName":"` + stream + `","message":"hello","timestamp":1}]}`
+}
+
+func TestGetServiceLogsFailsWhenLaterPageFails(t *testing.T) {
+	t.Parallel()
+
+	logs, err := getTestServiceLogs(t.Context(), t, &fakeServiceWithTwoTasks{
+		logPage: func(_ *http.Request, stream, nextToken string) (int, string) {
+			if nextToken == "" {
+				return firstPageWithMore(stream)
+			}
+
+			return http.StatusBadRequest, `{"__type":"AccessDeniedException","message":"denied"}`
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "AccessDeniedException") {
+		t.Fatalf("got error %v, want AccessDeniedException", err)
+	}
+
+	if logs != nil {
+		t.Fatalf("got partial logs %v", logs)
+	}
+}
+
+func TestGetServiceLogsStopsWhenCancelled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	fake := &fakeServiceWithTwoTasks{
+		logPage: func(r *http.Request, stream, nextToken string) (int, string) {
+			if nextToken == "" {
+				return firstPageWithMore(stream)
+			}
+
+			cancel()
+			<-r.Context().Done()
+
+			return http.StatusOK, `{}`
+		},
+	}
+
+	_, err := getTestServiceLogs(ctx, t, fake)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got error %v, want context.Canceled", err)
+	}
+
+	if slices.Contains(fake.readLogsStreams, secondTaskStream) {
+		t.Fatal("read the second task's logs after cancellation")
+	}
+}
+
+func TestGetServiceLogsSkipsMissingStream(t *testing.T) {
+	t.Parallel()
+
+	logs, err := getTestServiceLogs(t.Context(), t, &fakeServiceWithTwoTasks{
+		logPage: func(_ *http.Request, stream, _ string) (int, string) {
+			if stream == firstTaskStream {
+				return http.StatusBadRequest, `{"__type":"ResourceNotFoundException","message":"missing"}`
+			}
+
+			return http.StatusOK, `{"events":[{"eventId":"1","logStreamName":"` + stream + `","message":"hello","timestamp":1}]}`
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(logs) != 1 || logs[0].StreamName != secondTaskStream {
+		t.Fatalf("got logs %v, want one entry from %s", logs, secondTaskStream)
 	}
 }

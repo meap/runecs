@@ -15,6 +15,7 @@ package ecs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -107,8 +108,13 @@ func GetServiceLogs(ctx context.Context, clients *AWSClients, cluster, service s
 		err = forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, logStreamName, startTime, func(_ string, entry LogEntry) {
 			allLogs = append(allLogs, entry)
 		})
+
+		if _, streamNotFound := errors.AsType[*types.ResourceNotFoundException](err); streamNotFound {
+			continue
+		}
+
 		if err != nil {
-			continue // Skip tasks with log filtering errors
+			return nil, err
 		}
 	}
 
