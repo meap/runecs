@@ -71,7 +71,13 @@ func parseServiceFlag() (string, string, error) {
 }
 
 func Execute() {
-	err := rootCmd.Execute()
+	newerVersion := startUpdateCheck(version.Version)
+
+	executedCmd, err := rootCmd.ExecuteC()
+	if !isShellCompletion(executedCmd) {
+		printUpdateNotice(executedCmd, version.Version, <-newerVersion)
+	}
+
 	if err != nil {
 		os.Exit(1)
 	}

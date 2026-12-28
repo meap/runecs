@@ -45,6 +45,8 @@ curl -fsSL https://runecs.org/install.sh | RUNECS_INSTALL_DIR="$HOME/bin" sh
 
 Pre-compiled binaries for all platforms are available on our [releases page](https://github.com/meap/runecs/releases).
 
+When a newer version is available, RunECS prints a notice after the command finishes. It checks GitHub only when running in a terminal.
+
 ### Docker
 
 You can also use RunECS as a Docker image for containerized execution:
