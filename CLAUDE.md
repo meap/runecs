@@ -7,7 +7,7 @@ RunECS is a Go CLI (Cobra + AWS SDK v2) for managing AWS ECS services and one-of
 ```bash
 make build        # bin/runecs
 make lint         # golangci-lint (.golangci.yml, "all" with exclusions)
-go test ./...     # no tests yet
+go test ./...
 ```
 
 ## Architecture

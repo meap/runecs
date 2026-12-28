@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### New
 - macOS and Linux users can now install runecs without Homebrew: `curl -fsSL https://runecs.org/install.sh | sh`. The script verifies the release checksum and installs to `~/.local/bin`, or to `RUNECS_INSTALL_DIR` if set. Run it again to update.
+- `run --wait` now prints the task's logs while the task is running, instead of only after it finishes.
 
 ### Fixed
+- `run --wait` no longer fails after a successful task when its task definition has no CloudWatch logging configured. It prints a warning and exits according to the task's exit code.
+- `run --wait` now finds the logs of EC2 tasks that use the `awslogs` driver without `awslogs-stream-prefix`.
+- `logs` no longer cuts off the output of services that logged more in the last hour than CloudWatch returns in one page.
+- `logs` now fails with the underlying error when CloudWatch logs cannot be read completely (e.g. missing permissions or throttling). Entries printed before the failure stay on screen and the error says that the output is incomplete. Previously it ignored the error and could report that no logs were found.
 - `runecs version` in the Docker image now prints the release version instead of "No version provided".
 
 ## [0.11.2] - 2026-11-19
