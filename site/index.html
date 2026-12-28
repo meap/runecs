@@ -101,10 +101,22 @@
         <div class="intro">
           <h1>Manage AWS ECS <span>with simple commands.</span></h1>
           <p>An open-source CLI for managing tasks and services across your ECS clusters.</p>
-          <div class="install">
+          <div class="install-methods" role="tablist" aria-label="Install method">
+            <button class="install-method" id="tab-homebrew" type="button" role="tab" aria-controls="panel-homebrew" aria-selected="true">Homebrew</button>
+            <button class="install-method" id="tab-curl" type="button" role="tab" aria-controls="panel-curl" aria-selected="false" tabindex="-1">cURL</button>
+          </div>
+          <div class="install" id="panel-homebrew" role="tabpanel" aria-labelledby="tab-homebrew">
             <span class="install-prompt" aria-hidden="true">$</span>
-            <code id="command-install">brew install meap/runecs/runecs</code>
-            <button class="copy" type="button" aria-label="Copy install command" data-copy-from="command-install">
+            <code id="command-homebrew">brew install meap/runecs/runecs</code>
+            <button class="copy" type="button" aria-label="Copy install command" data-copy-from="command-homebrew">
+              <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+              <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+            </button>
+          </div>
+          <div class="install install-curl" id="panel-curl" role="tabpanel" aria-labelledby="tab-curl" hidden>
+            <span class="install-prompt" aria-hidden="true">$</span>
+            <code id="command-curl">curl -fsSL https://runecs.org/install.sh | sh</code>
+            <button class="copy" type="button" aria-label="Copy install command" data-copy-from="command-curl">
               <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
               <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
             </button>
