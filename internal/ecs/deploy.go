@@ -24,6 +24,17 @@ import (
 	"github.com/meap/runecs/internal/utils"
 )
 
+func replaceImageTag(image, newTag string) string {
+	repository, _, _ := strings.Cut(image, "@")
+
+	tagSeparator := strings.LastIndex(repository, ":")
+	if tagSeparator > strings.LastIndex(repository, "/") {
+		repository = repository[:tagSeparator]
+	}
+
+	return repository + ":" + newTag
+}
+
 func cloneTaskDef(ctx context.Context, cluster, service, dockerImageTag string, svc *ecs.Client) (string, error) {
 	// Get the last task definition ARN.
 	// Load the latest task definition.
@@ -59,8 +70,7 @@ func cloneTaskDef(ctx context.Context, cluster, service, dockerImageTag string, 
 		return "", errors.New("container definition has no image specified")
 	}
 
-	split := strings.Split(*containerDef.Image, ":")
-	newDockerURI := fmt.Sprintf("%s:%s", split[0], dockerImageTag)
+	newDockerURI := replaceImageTag(*containerDef.Image, dockerImageTag)
 
 	newDef.ContainerDefinitions[0].Image = &newDockerURI
 
