@@ -17,7 +17,7 @@
   --text: #102b51;
   --text-muted: #385372;
   --accent: #0b57d0;
-  --accent-soft: #d4e6ff;
+  --tabs: #e9f1fe;
   --rule: #173e6824;
   --install-prompt: #bbd9ff;
   --terminal: #0c1c33;
@@ -93,7 +93,7 @@ pre {
 .page {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 20px 103px;
+  padding: 0 20px 40px;
 }
 
 .navigation {
@@ -228,25 +228,26 @@ h1 span {
 }
 
 .examples {
-  display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
-  gap: 56px;
-  margin-top: 58px;
+  max-width: 900px;
+  margin: 38px auto 0;
 }
 
 .tabs {
   display: grid;
-  align-content: start;
-  gap: 2px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 4px;
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--tabs);
 }
 
 .tab {
   display: flex;
   align-items: center;
-  gap: 14px;
-  height: 40px;
+  gap: 10px;
+  height: 42px;
   padding: 0 18px;
-  border-radius: 20px;
+  border-radius: 13px;
   font-size: 17px;
   font-weight: 500;
   white-space: nowrap;
@@ -257,11 +258,12 @@ h1 span {
 }
 
 .tab:hover {
-  background: #d4e6ff80;
+  background: #ffffff80;
 }
 
 .tab[aria-selected="true"] {
-  background: var(--accent-soft);
+  background: #fff;
+  box-shadow: 0 2px 6px #143f8020;
   color: var(--accent);
   font-weight: 700;
 }
@@ -271,7 +273,8 @@ h1 span {
 }
 
 .panel {
-  padding-top: 2px;
+  margin-top: 19px;
+  text-align: center;
 }
 
 .panel:focus-visible {
@@ -279,7 +282,7 @@ h1 span {
 }
 
 h2 {
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 600;
 }
 
@@ -291,7 +294,7 @@ h2 {
 }
 
 .terminal {
-  margin-top: 44px;
+  margin-top: 30px;
   overflow: hidden;
   border: 1px solid var(--terminal-border);
   border-radius: 18px;
@@ -299,6 +302,7 @@ h2 {
   box-shadow: 0 18px 42px #113c7938;
   color: var(--terminal-text);
   font-family: var(--mono);
+  text-align: left;
 }
 
 .terminal-bar {
@@ -432,20 +436,21 @@ h2 {
   }
 
   .examples {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 27px;
-    margin-top: 32px;
+    margin-top: 26px;
   }
 
   .tabs {
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px;
+    border-radius: 18px;
   }
 
   .tab {
-    gap: 10px;
+    gap: 8px;
     height: 44px;
-    padding: 0 13px;
+    padding: 0 10px;
+    border-radius: 12px;
     font-size: 15px;
     letter-spacing: -0.25px;
   }
@@ -456,7 +461,8 @@ h2 {
   }
 
   .panel {
-    padding-top: 0;
+    margin-top: 17px;
+    text-align: left;
   }
 
   h2 {
@@ -515,9 +521,18 @@ h2 {
 }
 
 @media (max-width: 389px) {
+  .tabs {
+    padding: 6px;
+  }
+
   .tab {
-    gap: 6px;
-    padding: 0 8px;
-    font-size: clamp(13px, 4vw, 15px);
+    gap: 5px;
+    padding: 0 6px;
+    font-size: min(4vw, 15px);
+  }
+
+  .tab .icon {
+    width: 16px;
+    height: 16px;
   }
 }

@@ -1,5 +1,5 @@
 const COPIED_FEEDBACK_MS = 1500;
-const TAB_STEP_BY_KEY = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+const TAB_STEP_BY_KEY = { ArrowRight: 1, ArrowLeft: -1 };
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 const copyButtons = document.querySelectorAll(".copy");
