@@ -50,20 +50,18 @@ type LogEntry struct {
 	Timestamp  int64
 }
 
-// LogStreamPrefix represents log configuration for a container
-type LogStreamPrefix struct {
-	LogGroup      string
-	StreamPrefix  string
-	ContainerName string
-}
-
 // ExecuteResult contains the result of task execution
 type ExecuteResult struct {
 	TaskDefinition    string
 	TaskArn           string
 	NewTaskDefCreated bool
 	Finished          bool
-	Logs              []LogEntry
+	LogGroup          string
+	LogStreamPrefix   string
+}
+
+func (r *ExecuteResult) HasCloudWatchLogs() bool {
+	return r.LogGroup != "" && r.LogStreamPrefix != ""
 }
 
 // RevisionEntry represents a single task definition revision

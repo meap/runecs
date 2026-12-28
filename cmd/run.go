@@ -101,11 +101,9 @@ func runHandler(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("error parsing command arguments: %w", err)
 	}
 
-	// Once the task has started, Execute returns the result together with any
-	// error (e.g. a non-zero exit), so the task's output is printed first.
-	result, execErr := ecs.Execute(ctx, clients, cluster, service, parsedArgs, execWait, dockerImageTag, cpuOverride, memoryOverride)
-	if result == nil {
-		return fmt.Errorf("failed to execute command: %w", execErr)
+	result, err := ecs.Execute(ctx, clients, cluster, service, parsedArgs, dockerImageTag, cpuOverride, memoryOverride)
+	if err != nil {
+		return fmt.Errorf("failed to execute command: %w", err)
 	}
 
 	// Display task definition information
@@ -128,19 +126,24 @@ func runHandler(cmd *cobra.Command, args []string) error {
 	// Display task execution information
 	cmd.Printf("Task %s executed\n", result.TaskArn)
 
-	// Display logs if waiting
-	if execWait {
-		for _, logEntry := range result.Logs {
-			cmd.Println(logEntry.StreamName, logEntry.Message)
-		}
-
-		if result.Finished {
-			cmd.Printf("Task %s finished\n", result.TaskArn)
-		}
+	if !execWait {
+		return nil
 	}
 
-	if execErr != nil {
-		return fmt.Errorf("failed to execute command: %w", execErr)
+	if !result.HasCloudWatchLogs() {
+		cmd.Println("Warning: the task definition has no CloudWatch logging configured, task output will not be shown")
+	}
+
+	waitErr := ecs.WaitForTask(ctx, clients, cluster, result, func(entry ecs.LogEntry) {
+		cmd.Println(entry.StreamName, entry.Message)
+	})
+
+	if result.Finished {
+		cmd.Printf("Task %s finished\n", result.TaskArn)
+	}
+
+	if waitErr != nil {
+		return fmt.Errorf("failed to execute command: %w", waitErr)
 	}
 
 	return nil

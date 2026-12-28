@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"time"
@@ -136,21 +137,30 @@ const (
 	taskVisibilityInitialBackoff = 1 * time.Second
 )
 
-// waitForTaskCompletion polls until the ECS task reaches STOPPED, then fetches
-// the task's complete log via FilterLogEvents. Live Tail is intentionally not
-// used here: it would miss events emitted before the tail session is
+// WaitForTask polls until the ECS task reaches STOPPED and passes its log
+// events to onLog as FilterLogEvents returns them. Live Tail is intentionally
+// not used here: it would miss events emitted before the tail session is
 // established and any in-flight events at the moment the task stops.
-func waitForTaskCompletion(ctx context.Context, clients *AWSClients, cluster string, taskArn string, tdef TaskDefinition, result *ExecuteResult) error {
+func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, result *ExecuteResult, onLog func(LogEntry)) error {
+	taskArn := result.TaskArn
+
 	taskID, err := extractARNResource(taskArn)
 	if err != nil {
 		return fmt.Errorf("failed to extract task ID from ARN: %w", err)
 	}
 
-	logStreamName := fmt.Sprintf("%s/%s/%s", tdef.LogStreamPrefix, tdef.Name, taskID)
-
 	// Capture a start time before polling so the post-completion log fetch
 	// covers the full task lifetime even if its clock drifts slightly.
 	startTimeMillis := time.Now().Add(-time.Minute).UnixMilli()
+
+	logs := &taskLogFollower{
+		client:        clients.CloudWatchLogs,
+		logGroup:      result.LogGroup,
+		logStreamName: fmt.Sprintf("%s/%s", result.LogStreamPrefix, taskID),
+		startTime:     startTimeMillis,
+		seenEventIDs:  map[string]struct{}{},
+		onLog:         onLog,
+	}
 
 	fmt.Println("Waiting for task to complete... Press CTRL+C to stop waiting (task will continue running).")
 
@@ -195,11 +205,22 @@ func waitForTaskCompletion(ctx context.Context, clients *AWSClients, cluster str
 			break
 		}
 
+		if result.HasCloudWatchLogs() {
+			err = logs.emitRecent(ctx)
+			if err != nil {
+				slog.Debug("failed to read task logs, retrying on the next poll", "error", err)
+			}
+		}
+
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("context cancelled while waiting for task completion: %w", ctx.Err())
 		case <-time.After(delay):
 		}
+	}
+
+	if !result.HasCloudWatchLogs() {
+		return taskErr
 	}
 
 	// Grace period: CloudWatch Logs delivery lags container output by a few
@@ -211,17 +232,15 @@ func waitForTaskCompletion(ctx context.Context, clients *AWSClients, cluster str
 	case <-time.After(logDeliveryGracePeriod):
 	}
 
-	logs, err := fetchTaskLogs(ctx, clients.CloudWatchLogs, tdef.LogGroup, logStreamName, startTimeMillis)
+	err = logs.emitRemaining(ctx)
 	if err != nil {
 		return errors.Join(taskErr, fmt.Errorf("failed to fetch task logs: %w", err))
 	}
 
-	result.Logs = logs
-
 	return taskErr
 }
 
-func Execute(ctx context.Context, clients *AWSClients, cluster, service string, cmd []string, waitForCompletion bool, dockerImageTag string, cpuOverride, memoryOverride string) (*ExecuteResult, error) {
+func Execute(ctx context.Context, clients *AWSClients, cluster, service string, cmd []string, dockerImageTag string, cpuOverride, memoryOverride string) (*ExecuteResult, error) {
 	// Describe the service to get its configuration
 	resp, err := clients.ECS.DescribeServices(ctx, &ecs.DescribeServicesInput{
 		Cluster:  &cluster,
@@ -350,14 +369,11 @@ func Execute(ctx context.Context, clients *AWSClients, cluster, service string, 
 		TaskArn:           *executedTask.TaskArn,
 		NewTaskDefCreated: newTaskDefCreated,
 		Finished:          false,
-		Logs:              []LogEntry{},
+		LogGroup:          tdef.LogGroup,
 	}
 
-	if waitForCompletion {
-		err = waitForTaskCompletion(ctx, clients, cluster, *executedTask.TaskArn, tdef, result)
-		if err != nil {
-			return result, err
-		}
+	if tdef.LogStreamPrefix != "" {
+		result.LogStreamPrefix = fmt.Sprintf("%s/%s", tdef.LogStreamPrefix, tdef.Name)
 	}
 
 	return result, nil

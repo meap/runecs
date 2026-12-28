@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
@@ -101,74 +102,78 @@ func GetServiceLogs(ctx context.Context, clients *AWSClients, cluster, service s
 			continue // Skip tasks with invalid ARNs
 		}
 
-		input := &cloudwatchlogs.FilterLogEventsInput{
-			LogGroupName:   aws.String(logGroup),
-			LogStreamNames: []string{fmt.Sprintf("%s/%s/%s", logStreamPrefix, containerName, processID)},
-		}
+		logStreamName := fmt.Sprintf("%s/%s/%s", logStreamPrefix, containerName, processID)
 
-		if startTime != nil {
-			input.StartTime = startTime
-		}
-
-		output, err := clients.CloudWatchLogs.FilterLogEvents(ctx, input)
+		err = forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, logStreamName, startTime, func(_ string, entry LogEntry) {
+			allLogs = append(allLogs, entry)
+		})
 		if err != nil {
 			continue // Skip tasks with log filtering errors
-		}
-
-		for _, event := range output.Events {
-			if event.LogStreamName == nil || event.Message == nil || event.Timestamp == nil {
-				continue // Skip events with missing required fields
-			}
-			allLogs = append(allLogs, LogEntry{
-				StreamName: *event.LogStreamName,
-				Message:    *event.Message,
-				Timestamp:  *event.Timestamp,
-			})
 		}
 	}
 
 	return allLogs, nil
 }
 
-// fetchTaskLogs retrieves all log events for a single CloudWatch log stream,
-// paginating through every page so the result is the complete log for the
-// task identified by logStreamName. startTime is a unix-millisecond cutoff;
-// events older than it are skipped server-side.
-func fetchTaskLogs(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup, logStreamName string, startTime int64) ([]LogEntry, error) {
-	var (
-		logs      []LogEntry
-		nextToken *string
-	)
+func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup, logStreamName string, startTime *int64, handle func(eventID string, entry LogEntry)) error {
+	paginator := cloudwatchlogs.NewFilterLogEventsPaginator(cwClient, &cloudwatchlogs.FilterLogEventsInput{
+		LogGroupName:   aws.String(logGroup),
+		LogStreamNames: []string{logStreamName},
+		StartTime:      startTime,
+	})
 
-	for {
-		output, err := cwClient.FilterLogEvents(ctx, &cloudwatchlogs.FilterLogEventsInput{
-			LogGroupName:   aws.String(logGroup),
-			LogStreamNames: []string{logStreamName},
-			StartTime:      aws.Int64(startTime),
-			NextToken:      nextToken,
-		})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch log events from stream %s: %w", logStreamName, err)
+			return fmt.Errorf("failed to fetch log events from stream %s: %w", logStreamName, err)
 		}
 
-		for _, event := range output.Events {
+		for _, event := range page.Events {
 			if event.LogStreamName == nil || event.Message == nil || event.Timestamp == nil {
 				continue
 			}
-			logs = append(logs, LogEntry{
+
+			handle(aws.ToString(event.EventId), LogEntry{
 				StreamName: *event.LogStreamName,
 				Message:    *event.Message,
 				Timestamp:  *event.Timestamp,
 			})
 		}
-
-		if output.NextToken == nil || *output.NextToken == "" {
-			break
-		}
-		nextToken = output.NextToken
 	}
 
-	return logs, nil
+	return nil
+}
+
+const lateEventOverlap = time.Minute
+
+type taskLogFollower struct {
+	client          *cloudwatchlogs.Client
+	logGroup        string
+	logStreamName   string
+	startTime       int64
+	latestTimestamp int64
+	seenEventIDs    map[string]struct{}
+	onLog           func(LogEntry)
+}
+
+func (f *taskLogFollower) emitRecent(ctx context.Context) error {
+	return f.emitUnseenSince(ctx, max(f.startTime, f.latestTimestamp-lateEventOverlap.Milliseconds()))
+}
+
+func (f *taskLogFollower) emitRemaining(ctx context.Context) error {
+	return f.emitUnseenSince(ctx, f.startTime)
+}
+
+func (f *taskLogFollower) emitUnseenSince(ctx context.Context, since int64) error {
+	return forEachLogEvent(ctx, f.client, f.logGroup, f.logStreamName, &since, func(eventID string, entry LogEntry) {
+		if _, seen := f.seenEventIDs[eventID]; seen {
+			return
+		}
+
+		f.seenEventIDs[eventID] = struct{}{}
+		f.latestTimestamp = max(f.latestTimestamp, entry.Timestamp)
+		f.onLog(entry)
+	})
 }
 
 func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroupIdentifiers []string, logStreamPrefixes []string) (<-chan LogEntry, func(), error) {
