@@ -17,7 +17,7 @@ const updateCheckTimeout = time.Second
 func startUpdateCheck(currentVersion string) <-chan string {
 	newerVersion := make(chan string, 1)
 
-	if !term.IsTerminal(os.Stderr.Fd()) {
+	if !isInteractive() {
 		close(newerVersion)
 
 		return newerVersion
@@ -38,6 +38,10 @@ func startUpdateCheck(currentVersion string) <-chan string {
 	}()
 
 	return newerVersion
+}
+
+func isInteractive() bool {
+	return os.Getenv("CI") == "" && term.IsTerminal(os.Stderr.Fd())
 }
 
 func printUpdateNotice(cmd *cobra.Command, currentVersion, newerVersion string) {

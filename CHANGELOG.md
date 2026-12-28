@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### New
 - macOS and Linux users can now install runecs without Homebrew: `curl -fsSL https://runecs.org/install.sh | sh`. The script verifies the release checksum and installs to `~/.local/bin`, or to `RUNECS_INSTALL_DIR` if set. Run it again to update.
 - `run --wait` now prints the task's logs while the task is running, instead of only after it finishes.
-- runecs now tells you when a newer version is available. The notice is printed to stderr after the command finishes, and only in a terminal, so CI logs and redirected output stay unchanged.
+- runecs now tells you when a newer version is available. The notice is printed to stderr after the command finishes, and only in a terminal. It is turned off when the `CI` environment variable is set.
 
 ### Fixed
 - `run --wait` no longer fails after a successful task when its task definition has no CloudWatch logging configured. It prints a warning and exits according to the task's exit code.
