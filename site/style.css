@@ -93,7 +93,7 @@ pre {
 .page {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 20px 40px;
+  padding: 0 20px;
 }
 
 .navigation {
@@ -214,7 +214,7 @@ h1 span {
 
 .copy-failure {
   position: fixed;
-  bottom: 20px;
+  bottom: 84px;
   left: 50%;
   width: max-content;
   max-width: calc(100% - 36px);
@@ -380,9 +380,31 @@ h2 {
   background: var(--terminal-prompt);
 }
 
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 900px;
+  height: 72px;
+  margin: 40px auto 0;
+  border-top: 1px solid var(--rule);
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.footer a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.footer a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 900px) {
   .page {
-    padding: 0 18px 42px;
+    padding: 0 18px;
   }
 
   .navigation {
@@ -517,6 +539,11 @@ h2 {
   .cursor {
     width: 8px;
     height: 16px;
+  }
+
+  .footer {
+    margin-top: 42px;
+    font-size: 14px;
   }
 }
 
