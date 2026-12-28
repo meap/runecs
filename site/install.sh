@@ -52,6 +52,7 @@ print_path_hint() {
 }
 
 main() {
+  [ ! -d "$INSTALL_DIR/runecs" ] || fail "$INSTALL_DIR/runecs is a directory, remove it or set RUNECS_INSTALL_DIR"
   release_os="$(detect_os)"
   release_arch="$(detect_arch)"
   archive="runecs_${release_os}_${release_arch}.tar.gz"
