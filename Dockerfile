@@ -12,7 +12,9 @@ RUN go mod tidy
 
 COPY . .
 
-RUN go build -ldflags="-s -w" -o /app/runecs .
+ARG VERSION=dev
+
+RUN go build -ldflags="-s -w -X main.version=${VERSION}" -o /app/runecs .
 
 FROM alpine:latest
 
