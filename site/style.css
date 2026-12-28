@@ -38,7 +38,7 @@
 }
 
 [hidden] {
-  display: none;
+  display: none !important;
 }
 
 body {
@@ -165,12 +165,38 @@ h1 span {
   font-size: 20px;
 }
 
+.install-methods {
+  display: flex;
+  margin-top: 32px;
+  padding: 4px;
+  border-radius: 22px;
+  background: var(--tabs);
+}
+
+.install-method {
+  height: 36px;
+  padding: 0 22px;
+  border-radius: 18px;
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.install-method:hover {
+  background: #ffffff80;
+}
+
+.install-method[aria-selected="true"] {
+  background: #fff;
+  color: var(--accent);
+}
+
 .install {
   display: flex;
   align-items: center;
   width: 444px;
   height: 58px;
-  margin-top: 38px;
+  margin-top: 13px;
   padding: 0 11px 0 20px;
   border-radius: 30px;
   background: var(--accent);
@@ -180,6 +206,10 @@ h1 span {
   font-weight: 500;
   letter-spacing: -0.4px;
   white-space: nowrap;
+}
+
+.install-curl {
+  width: 610px;
 }
 
 .install-prompt {
@@ -443,11 +473,15 @@ h2 {
     line-height: 1.4;
   }
 
+  .install-methods {
+    margin-top: 23px;
+  }
+
   .install {
     width: 100%;
     max-width: 444px;
     height: 50px;
-    margin-top: 25px;
+    margin-top: 12px;
     padding: 0 7px 0 17px;
     font-size: clamp(11px, 3.4vw, 14px);
     letter-spacing: 0;
@@ -455,6 +489,16 @@ h2 {
 
   .install-prompt {
     margin-right: 11px;
+  }
+
+  .install-curl {
+    padding-left: 12px;
+    font-size: min((100vw - 95px) / 26, 14px);
+    letter-spacing: -0.05em;
+  }
+
+  .install-curl .install-prompt {
+    display: none;
   }
 
   .examples {

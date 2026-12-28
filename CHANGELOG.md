@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+- macOS and Linux users can now install runecs without Homebrew: `curl -fsSL https://runecs.org/install.sh | sh`. The script verifies the release checksum and installs to `~/.local/bin`, or to `RUNECS_INSTALL_DIR` if set. Run it again to update.
+
 ### Fixed
 - `runecs version` in the Docker image now prints the release version instead of "No version provided".
 

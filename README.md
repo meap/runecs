@@ -24,8 +24,17 @@ RunECS is a cross-platform tool available for macOS, Linux, and Windows.
 # Install via Homebrew (macOS/Linux)
 brew install meap/runecs/runecs
 
+# Or install with cURL (macOS/Linux)
+curl -fsSL https://runecs.org/install.sh | sh
+
 # Or install from source
 go install github.com/meap/runecs@latest
+```
+
+The cURL script verifies the release checksum and installs the latest version to `~/.local/bin`. Run it again to update. Set `RUNECS_INSTALL_DIR` to install elsewhere:
+
+```bash
+curl -fsSL https://runecs.org/install.sh | RUNECS_INSTALL_DIR="$HOME/bin" sh
 ```
 
 Pre-compiled binaries for all platforms are available on our [releases page](https://github.com/meap/runecs/releases).
