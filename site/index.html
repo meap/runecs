@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>run(ECS) – Manage AWS ECS with simple commands</title>
+    <meta name="description" content="An open-source CLI for managing tasks and services across your ECS clusters." />
+    <meta property="og:title" content="run(ECS) – Manage AWS ECS with simple commands" />
+    <meta property="og:description" content="An open-source CLI for managing tasks and services across your ECS clusters." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://runecs.org/" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/google-sans-code.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="icon-terminal" viewBox="0 0 24 24">
+        <polyline points="4 17 10 11 4 5" />
+        <line x1="12" x2="20" y1="19" y2="19" />
+      </symbol>
+      <symbol id="icon-github" viewBox="0 0 24 24">
+        <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+        <path d="M9 18c-4.51 2-5-2-7-2" />
+      </symbol>
+      <symbol id="icon-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 7h10v10" />
+        <path d="M7 17 17 7" />
+      </symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24">
+        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+      </symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24">
+        <path d="M20 6 9 17l-5-5" />
+      </symbol>
+      <symbol id="icon-activity" viewBox="0 0 24 24">
+        <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+      </symbol>
+      <symbol id="icon-list" viewBox="0 0 24 24">
+        <path d="M3 12h.01" />
+        <path d="M3 18h.01" />
+        <path d="M3 6h.01" />
+        <path d="M8 12h13" />
+        <path d="M8 18h13" />
+        <path d="M8 6h13" />
+      </symbol>
+      <symbol id="icon-rocket" viewBox="0 0 24 24">
+        <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
+        <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" />
+        <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
+        <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+      </symbol>
+      <symbol id="icon-scaling" viewBox="0 0 24 24">
+        <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+        <path d="M14 15H9v-5" />
+        <path d="M16 3h5v5" />
+        <path d="M21 3 9 15" />
+      </symbol>
+      <symbol id="icon-refresh-cw" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+        <path d="M21 3v5h-5" />
+        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+        <path d="M8 16H3v5" />
+      </symbol>
+      <symbol id="icon-history" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+        <path d="M12 7v5l4 2" />
+      </symbol>
+      <symbol id="icon-eraser" viewBox="0 0 24 24">
+        <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+        <path d="M22 21H7" />
+        <path d="m5 11 9 9" />
+      </symbol>
+      <symbol id="icon-prompt" viewBox="0 0 10 20">
+        <path d="m2 4 5 6-5 6" />
+      </symbol>
+    </svg>
+    <div class="page">
+      <header class="navigation">
+        <span class="logo">
+          <svg class="icon" aria-hidden="true"><use href="#icon-terminal" /></svg>
+          run(ECS)
+        </span>
+        <a class="github" href="https://github.com/meap/runecs" aria-label="GitHub">
+          <svg class="icon" aria-hidden="true"><use href="#icon-github" /></svg>
+          <span class="github-label">GitHub</span>
+          <svg class="icon icon-external" aria-hidden="true"><use href="#icon-arrow-up-right" /></svg>
+        </a>
+      </header>
+      <main>
+        <div class="intro">
+          <h1>Manage AWS ECS <span>with simple commands.</span></h1>
+          <p>An open-source CLI for managing tasks and services across your ECS clusters.</p>
+          <div class="install">
+            <span class="install-prompt" aria-hidden="true">$</span>
+            <code id="command-install">brew install meap/runecs/runecs</code>
+            <button class="copy" type="button" aria-label="Copy install command" data-copy-from="command-install">
+              <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+              <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="examples">
+          <div class="tabs" role="tablist" aria-label="Command examples">
+            <button class="tab" id="tab-run" type="button" role="tab" aria-controls="panel-run" aria-selected="true">
+              <svg class="icon" aria-hidden="true"><use href="#icon-terminal" /></svg>
+              Run a task
+            </button>
+            <button class="tab" id="tab-logs" type="button" role="tab" aria-controls="panel-logs" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-activity" /></svg>
+              Stream logs
+            </button>
+            <button class="tab" id="tab-list" type="button" role="tab" aria-controls="panel-list" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-list" /></svg>
+              List services
+            </button>
+            <button class="tab" id="tab-deploy" type="button" role="tab" aria-controls="panel-deploy" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-rocket" /></svg>
+              Deploy an image
+            </button>
+            <button class="tab" id="tab-scale" type="button" role="tab" aria-controls="panel-scale" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-scaling" /></svg>
+              Scale a service
+            </button>
+            <button class="tab" id="tab-restart" type="button" role="tab" aria-controls="panel-restart" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-refresh-cw" /></svg>
+              Restart services
+            </button>
+            <button class="tab" id="tab-revisions" type="button" role="tab" aria-controls="panel-revisions" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-history" /></svg>
+              View revisions
+            </button>
+            <button class="tab" id="tab-prune" type="button" role="tab" aria-controls="panel-prune" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#icon-eraser" /></svg>
+              Prune revisions
+            </button>
+          </div>
+          <div class="panels">
+            <section class="panel" id="panel-run" role="tabpanel" aria-labelledby="tab-run" tabindex="0">
+              <h2>Run a one-off migration</h2>
+              <p class="description">Stream output with -w. Override task resources with --cpu and --memory.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-run">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-run">runecs run <span class="string">"bin/rails db:migrate"</span> <span class="flag">-w</span> <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output">== 20261214091200 AddIndexToUsers: migrating ==================
+-- add_index(:users, :email, {unique: true})
+   -&gt; 0.0124s
+<span class="success">== 20261214091200 AddIndexToUsers: migrated (0.0124s) =========</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
+              <h2>Follow service logs</h2>
+              <p class="description">Stream CloudWatch logs with -f, or leave it out to see the last hour.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-logs">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-logs">runecs logs <span class="flag">-f</span> <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output">Starting live tail for service staging/web...
+Connected. Streaming logs (press Ctrl+C to stop)...
+2026-12-14 12:08:17 Started GET "/users" for 10.0.2.14
+2026-12-14 12:08:17 Processing by UsersController#index as JSON
+2026-12-14 12:08:17 User Load (1.2ms)  SELECT "users".* FROM "users"
+<span class="success">2026-12-14 12:08:17 Completed 200 OK in 18ms</span></pre>
+                  <div class="next-command" aria-hidden="true"><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-list" role="tabpanel" aria-labelledby="tab-list" tabindex="0" hidden>
+              <h2>Find services across clusters</h2>
+              <p class="description">List services in the current AWS region. Add --all to include running tasks.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">eu-central-1</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-list">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-list">runecs list</code>
+                  </div>
+                  <pre class="output">Services in all clusters (region: eu-central-1):
+
+staging
+  • staging/web
+<span class="success">  • staging/worker</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-deploy" role="tabpanel" aria-labelledby="tab-deploy" tabindex="0" hidden>
+              <h2>Deploy a specific image tag</h2>
+              <p class="description">Create a new task revision from a Docker tag or commit SHA and update the service.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-deploy">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-deploy">runecs deploy <span class="flag">-i</span> <span class="flag">v2.4.0</span> <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output">New task revision arn:aws:ecs:eu-central-1:123456789012:task-definition/web:42 has been created
+<span class="success">Service arn:aws:ecs:eu-central-1:123456789012:service/staging/web has been updated.</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-scale" role="tabpanel" aria-labelledby="tab-scale" tabindex="0" hidden>
+              <h2>Scale from two tasks to five</h2>
+              <p class="description">Set the desired task count for a service without changing its task definition.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-scale">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-scale">runecs scale 5 <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output"><span class="success">Service staging/web scaled from 2 to 5 tasks</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-restart" role="tabpanel" aria-labelledby="tab-restart" tabindex="0" hidden>
+              <h2>Restart a service or cluster</h2>
+              <p class="description">Wait with --wait. Use --cluster staging instead of --service to restart the whole cluster.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-restart">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-restart">runecs restart <span class="flag">--wait</span> <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output">Waiting for new tasks to be running... Press CTRL+C to stop waiting (deployment will continue).
+Service web: running 2/2
+Service web: new tasks are running.
+Service web restarted by starting new tasks using task definition arn:aws:ecs:eu-central-1:123456789012:task-definition/web:42.
+<span class="success">Done.</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-revisions" role="tabpanel" aria-labelledby="tab-revisions" tabindex="0" hidden>
+              <h2>Review recent image tags</h2>
+              <p class="description">Check which images your active task definitions reference. Use --last to limit the list.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-revisions">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-revisions">runecs revisions <span class="flag">--last</span> <span class="flag">3</span> <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output">2026-12-14 09:12: ghcr.io/example/web:v2.4.0
+2026-12-12 16:40: ghcr.io/example/web:v2.3.1
+<span class="success">2026-12-09 11:52: ghcr.io/example/web:v2.3.0</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel" id="panel-prune" role="tabpanel" aria-labelledby="tab-prune" tabindex="0" hidden>
+              <h2>Preview a cleanup</h2>
+              <p class="description">Preview deregistration with --dry-run. Set retention with --keep-last or --keep-days.</p>
+              <div class="terminal">
+                <div class="terminal-bar">
+                  <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="terminal-title">staging/web</span>
+                  <button class="copy" type="button" aria-label="Copy command" data-copy-from="command-prune">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <svg class="icon icon-check" aria-hidden="true"><use href="#icon-check" /></svg>
+                  </button>
+                </div>
+                <div class="terminal-body">
+                  <div class="command">
+                    <svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg>
+                    <code id="command-prune">runecs prune <span class="flag">--dry-run</span> <span class="flag">--keep-last</span> <span class="flag">2</span> <span class="flag">--service</span> staging/web</code>
+                  </div>
+                  <pre class="output">Processing 1 task definition families: [web]
+…
+<span class="success">Total of 4 task definitions. Will delete 2 definitions.</span></pre>
+                  <div class="next-command" aria-hidden="true"><svg class="prompt" aria-hidden="true"><use href="#icon-prompt" /></svg><span class="cursor"></span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+    <p class="visually-hidden" id="copy-status" role="status"></p>
+  </body>
+</html>
