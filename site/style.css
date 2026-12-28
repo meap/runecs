@@ -212,6 +212,21 @@ h1 span {
   display: none;
 }
 
+.copy-failure {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 36px);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: var(--text);
+  color: #fff;
+  font-size: 15px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
 .examples {
   display: grid;
   grid-template-columns: 244px minmax(0, 1fr);
