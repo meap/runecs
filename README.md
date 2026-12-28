@@ -45,6 +45,8 @@ curl -fsSL https://runecs.org/install.sh | RUNECS_INSTALL_DIR="$HOME/bin" sh
 
 Pre-compiled binaries for all platforms are available on our [releases page](https://github.com/meap/runecs/releases).
 
+When a newer version is available, RunECS prints a notice after the command finishes. It checks GitHub only when running in a terminal and the `CI` environment variable is not set. Docker does not pass `CI` into the container, so add `-e CI` when you use `docker run -t` in a pipeline.
+
 ### Docker
 
 You can also use RunECS as a Docker image for containerized execution:
