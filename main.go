@@ -14,21 +14,44 @@
 package main
 
 import (
+	"runtime/debug"
+	"strings"
+
 	"github.com/meap/runecs/cmd"
+	"golang.org/x/mod/semver"
 )
 
+const missingVersion = "No version provided"
+
 var (
-	version   = "No version provided"
+	version   = missingVersion
 	commit    = "No commit provided"
 	buildTime = "No build timestamp provided"
 )
 
 func main() {
 	cmd.SetVersion(&cmd.Version{
-		Version:   version,
+		Version:   releaseVersion(),
 		Commit:    commit,
 		BuildTime: buildTime,
 	})
 
 	cmd.Execute()
+}
+
+func releaseVersion() string {
+	if version != missingVersion {
+		return version
+	}
+
+	buildInfo, ok := debug.ReadBuildInfo()
+	if !ok || !isReleaseTag(buildInfo.Main.Version) {
+		return missingVersion
+	}
+
+	return strings.TrimPrefix(buildInfo.Main.Version, "v")
+}
+
+func isReleaseTag(tag string) bool {
+	return semver.IsValid(tag) && semver.Prerelease(tag) == "" && semver.Build(tag) == ""
 }

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `logs` no longer cuts off the output of services that logged more in the last hour than CloudWatch returns in one page.
 - `logs` now fails with the underlying error when CloudWatch logs cannot be read completely (e.g. missing permissions or throttling). Entries printed before the failure stay on screen and the error says that the output is incomplete. Previously it ignored the error and could report that no logs were found.
 - `runecs version` in the Docker image now prints the release version instead of "No version provided".
+- `runecs version` now prints the release version when runecs was installed with `go install`, instead of "No version provided".
 
 ## [0.11.2] - 2026-11-19
 
