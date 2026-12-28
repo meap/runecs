@@ -205,8 +205,14 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 			break
 		}
 
+		nextPoll := time.After(delay)
+
 		if result.HasCloudWatchLogs() {
-			err = logs.emitRecent(ctx)
+			readCtx, cancelRead := context.WithTimeout(ctx, delay)
+			err = logs.emitRecent(readCtx)
+
+			cancelRead()
+
 			if err != nil {
 				slog.Debug("failed to read task logs, retrying on the next poll", "error", err)
 			}
@@ -215,7 +221,7 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("context cancelled while waiting for task completion: %w", ctx.Err())
-		case <-time.After(delay):
+		case <-nextPoll:
 		}
 	}
 
