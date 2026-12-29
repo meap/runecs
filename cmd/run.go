@@ -135,7 +135,7 @@ func runHandler(cmd *cobra.Command, args []string) error {
 	}
 
 	waitErr := ecs.WaitForTask(ctx, clients, cluster, result, func(entry ecs.LogEntry) {
-		cmd.Println(entry.StreamName, entry.Message)
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), entry.StreamName, entry.Message)
 	})
 
 	if result.Finished && result.HasCloudWatchLogs() && result.LogStreamName == "" {

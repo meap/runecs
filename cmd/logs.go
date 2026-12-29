@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -14,6 +15,8 @@ import (
 )
 
 var boldStyle = lipgloss.NewStyle().Bold(true)
+
+var errLogStreamDisconnected = errors.New("connection to CloudWatch logs was lost")
 
 func newLogsCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -55,15 +58,19 @@ func logsHandler(cmd *cobra.Command, args []string) error {
 	return showLogs(cmd, ctx, clients, cluster, service)
 }
 
+func printLogEntry(cmd *cobra.Command, entry ecs.LogEntry) {
+	timestamp := time.UnixMilli(entry.Timestamp).Format("2006-01-02 15:04:05")
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", timestamp, entry.Message)
+}
+
 func showLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients, cluster, service string) error {
-	cmd.Printf("Fetching logs from the last hour for service %s...\n", boldStyle.Render(cluster+"/"+service))
+	cmd.PrintErrf("Fetching logs from the last hour for service %s...\n", boldStyle.Render(cluster+"/"+service))
 
 	oneHourAgo := time.Now().Add(-time.Hour).Unix() * 1000
 	displayedCount := 0
 
 	err := ecs.StreamServiceLogs(ctx, clients, cluster, service, &oneHourAgo, func(log ecs.LogEntry) {
-		timestamp := time.Unix(log.Timestamp/1000, (log.Timestamp%1000)*1000000)
-		cmd.Printf("%s %s\n", timestamp.Format("2006-01-02 15:04:05"), log.Message)
+		printLogEntry(cmd, log)
 
 		displayedCount++
 	})
@@ -76,42 +83,51 @@ func showLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients, 
 	}
 
 	if displayedCount == 0 {
-		cmd.Println("No logs found in the last hour")
+		cmd.PrintErrln("No logs found in the last hour")
 
 		return nil
 	}
 
-	cmd.Printf("\nDisplayed %d log entries\n", displayedCount)
+	cmd.PrintErrf("\nDisplayed %d log entries\n", displayedCount)
 
 	return nil
 }
 
 func followLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients, cluster, service string) error {
-	cmd.Printf("Starting live tail for service %s...\n", boldStyle.Render(cluster+"/"+service))
-	logChan, closeFunc, err := ecs.TailServiceLogs(ctx, clients, cluster, service)
+	cmd.PrintErrf("Starting live tail for service %s...\n", boldStyle.Render(cluster+"/"+service))
+	logChan, closeStream, err := ecs.TailServiceLogs(ctx, clients, cluster, service)
 	if err != nil {
 		return fmt.Errorf("failed to start tailing logs: %w", err)
 	}
 
-	defer closeFunc()
+	defer func() { _ = closeStream() }()
 
-	cmd.Println("Connected. Streaming logs (press Ctrl+C to stop)...")
+	cmd.PrintErrln("Connected. Streaming logs (press Ctrl+C to stop)...")
 
 	for {
 		select {
 		case <-ctx.Done():
-			cmd.Println("\nLog stream closed")
+			cmd.PrintErrln("\nLog stream closed")
 
 			return nil
 		case log, ok := <-logChan:
 			if !ok {
-				cmd.Println("\nLog stream closed")
+				streamErr := closeStream()
 
-				return nil
+				if ctx.Err() != nil {
+					cmd.PrintErrln("\nLog stream closed")
+
+					return nil
+				}
+
+				if streamErr == nil {
+					streamErr = errLogStreamDisconnected
+				}
+
+				return fmt.Errorf("log stream for service %s/%s ended unexpectedly: %w", cluster, service, streamErr)
 			}
 
-			timestamp := time.Unix(log.Timestamp/1000, (log.Timestamp%1000)*1000000)
-			cmd.Printf("%s %s\n", timestamp.Format("2006-01-02 15:04:05"), log.Message)
+			printLogEntry(cmd, log)
 		}
 	}
 }
