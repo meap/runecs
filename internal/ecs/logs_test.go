@@ -289,8 +289,10 @@ func streamTestServiceLogs(ctx context.Context, t *testing.T, fake *fakeServiceW
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 
-	return StreamServiceLogs(ctx, newTestClients(server.URL), "c", "web", nil, func(entry LogEntry) {
+	return StreamServiceLogs(ctx, newTestClients(server.URL), "c", "web", nil, func(entry LogEntry) error {
 		*messages = append(*messages, entry.Message)
+
+		return nil
 	})
 }
 

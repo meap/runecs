@@ -177,8 +177,6 @@ func WaitForTask(ctx context.Context, clients *AWSClients, cluster string, resul
 		result.LogStreamName = fmt.Sprintf("%s/%s/%s", result.LogStreamPrefix, result.ContainerName, taskID)
 	}
 
-	fmt.Println("Waiting for task to complete... Press CTRL+C to stop waiting (task will continue running).")
-
 	// A non-zero exit is returned only after the logs are fetched, so the
 	// caller can show the output that explains the failure.
 	var taskErr error

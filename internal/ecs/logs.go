@@ -30,15 +30,6 @@ import (
 	"github.com/meap/runecs/internal/utils"
 )
 
-const (
-	// ErrStreamUnexpectedEvent indicates an unexpected event type was received from CloudWatch Logs stream
-	ErrStreamUnexpectedEvent = "unexpected event type received from log stream"
-	// ErrStreamNilEvent indicates a nil event was received from CloudWatch Logs stream
-	ErrStreamNilEvent = "nil event received from log stream"
-	// ErrStreamError indicates an error occurred in the CloudWatch Logs stream
-	ErrStreamError = "log stream error occurred"
-)
-
 func getLogStreamPrefix(ctx context.Context, client *ecs.Client, taskDefinitionArn string) (string, string, string, error) {
 	resp, err := client.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
 		TaskDefinition: &taskDefinitionArn,
@@ -68,7 +59,7 @@ func getLogStreamPrefix(ctx context.Context, client *ecs.Client, taskDefinitionA
 	return logGroup, logStreamPrefix, containerName, nil
 }
 
-func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64, onLog func(LogEntry)) error {
+func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64, onLog func(LogEntry) error) error {
 	latestTaskDefArn, err := latestTaskDefinitionArn(ctx, cluster, service, clients.ECS)
 	if err != nil {
 		return fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
@@ -112,10 +103,10 @@ func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, servic
 	}
 
 	emitted := false
-	emit := func(_ string, entry LogEntry) {
+	emit := func(_ string, entry LogEntry) error {
 		emitted = true
 
-		onLog(entry)
+		return onLog(entry)
 	}
 
 	err = forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, logStreamNames, startTime, emit)
@@ -153,7 +144,7 @@ func existingLogStreams(ctx context.Context, cwClient *cloudwatchlogs.Client, lo
 	return existingNames, nil
 }
 
-func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup string, logStreamNames []string, startTime *int64, handle func(eventID string, entry LogEntry)) error {
+func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup string, logStreamNames []string, startTime *int64, handle func(eventID string, entry LogEntry) error) error {
 	paginator := cloudwatchlogs.NewFilterLogEventsPaginator(cwClient, &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName:   aws.String(logGroup),
 		LogStreamNames: logStreamNames,
@@ -171,11 +162,14 @@ func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGr
 				continue
 			}
 
-			handle(aws.ToString(event.EventId), LogEntry{
+			err = handle(aws.ToString(event.EventId), LogEntry{
 				StreamName: *event.LogStreamName,
 				Message:    *event.Message,
 				Timestamp:  *event.Timestamp,
 			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 
@@ -212,18 +206,20 @@ func (f *taskLogFollower) emitRemaining(ctx context.Context) error {
 }
 
 func (f *taskLogFollower) emitUnseenSince(ctx context.Context, since int64) error {
-	return forEachLogEvent(ctx, f.client, f.logGroup, []string{f.logStreamName}, &since, func(eventID string, entry LogEntry) {
+	return forEachLogEvent(ctx, f.client, f.logGroup, []string{f.logStreamName}, &since, func(eventID string, entry LogEntry) error {
 		if _, seen := f.seenEventIDs[eventID]; seen {
-			return
+			return nil
 		}
 
 		f.seenEventIDs[eventID] = struct{}{}
 		f.readUpTo = max(f.readUpTo, entry.Timestamp)
 		f.onLog(entry)
+
+		return nil
 	})
 }
 
-func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroupIdentifiers []string, logStreamPrefixes []string) (<-chan LogEntry, func(), error) {
+func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroupIdentifiers []string, logStreamPrefixes []string) (<-chan LogEntry, func() error, error) {
 	startLiveTailInput := &cloudwatchlogs.StartLiveTailInput{
 		LogGroupIdentifiers:   logGroupIdentifiers,
 		LogStreamNamePrefixes: logStreamPrefixes,
@@ -239,14 +235,6 @@ func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGrou
 
 	go func() {
 		defer close(logChan)
-		defer func() {
-			err := stream.Close()
-			if err != nil {
-				slog.Error("failed to close CloudWatch logs stream",
-					"error", err,
-					"context", "CloudWatch logs live tail stream cleanup")
-			}
-		}()
 
 		eventsChan := stream.Events()
 
@@ -279,23 +267,7 @@ func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGrou
 						}
 					}
 				default:
-					err := stream.Err()
-					if err != nil {
-						slog.Error(ErrStreamError,
-							"error", err,
-							"context", "CloudWatch logs live tail stream")
-
-						return
-					}
-
-					if event == nil {
-						slog.Debug(ErrStreamNilEvent,
-							"context", "CloudWatch logs live tail stream")
-
-						return
-					}
-
-					slog.Warn(ErrStreamUnexpectedEvent,
+					slog.Warn("unexpected event type received from log stream",
 						"event_type", fmt.Sprintf("%T", event),
 						"context", "CloudWatch logs live tail stream")
 				}
@@ -303,19 +275,10 @@ func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGrou
 		}
 	}()
 
-	closeFunc := func() {
-		err := stream.Close()
-		if err != nil {
-			slog.Error("failed to close CloudWatch logs stream",
-				"error", err,
-				"context", "CloudWatch logs live tail stream manual close")
-		}
-	}
-
-	return logChan, closeFunc, nil
+	return logChan, stream.Close, nil
 }
 
-func TailServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string) (<-chan LogEntry, func(), error) {
+func TailServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string) (<-chan LogEntry, func() error, error) {
 	latestTaskDefArn, err := latestTaskDefinitionArn(ctx, cluster, service, clients.ECS)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
