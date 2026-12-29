@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run --wait` now prints the task's logs while the task is running, instead of only after it finishes.
 - runecs now tells you when a newer version is available. The notice is printed to stderr after the command finishes, and only in a terminal. It is turned off when the `CI` environment variable is set.
 - `logs` now shows a short task ID in every entry, so the output of different tasks can be told apart.
+- `logs -f` now prints a warning to stderr when the service logs more than 500 entries per second. AWS then sends only a sample, which previously went unnoticed.
 
 ### Fixed
 - `logs` without `-f` now includes tasks that have already stopped, so it shows why a crashing service failed. It also no longer leaves out tasks of services running more than 100 of them. As with `-f`, one-off tasks started with `runecs run` are included.

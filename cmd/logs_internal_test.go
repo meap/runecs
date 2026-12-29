@@ -242,3 +242,38 @@ func TestShowLogsStopsWhenOutputCannotBeWritten(t *testing.T) {
 		t.Fatalf("got %d write attempts, want 2", stdout.attempts)
 	}
 }
+
+func TestFollowLogsWarnsOnceWhenLogsAreSampled(t *testing.T) {
+	t.Parallel()
+
+	for sampled, wantWarnings := range map[string]int{"true": 1, "false": 0} {
+		t.Run("sampled "+sampled, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+			cmd := newLogsCommand()
+			cmd.SetOut(stdout)
+			cmd.SetErr(stderr)
+
+			server := newLiveTailServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				for range 2 {
+					writeStreamMessage(t, w, "event", "sessionUpdate", `{"sessionMetadata":{"sampled":`+sampled+`},
+						"sessionResults":[{"logStreamName":"prefix/app/1","message":"busy","timestamp":1000}]}`)
+				}
+			})
+
+			err := followLogs(cmd, t.Context(), newLiveTailClients(t, server), "c", "web")
+			if !errors.Is(err, errLogStreamDisconnected) {
+				t.Fatalf("got error %v, want %v", err, errLogStreamDisconnected)
+			}
+
+			if got := strings.Count(stderr.String(), "only a sample"); got != wantWarnings {
+				t.Fatalf("got %d warnings, want %d", got, wantWarnings)
+			}
+
+			if got := strings.Count(stdout.String(), " busy\n"); got != 2 {
+				t.Fatalf("got %d entries on stdout, want 2", got)
+			}
+		})
+	}
+}

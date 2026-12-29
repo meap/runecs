@@ -124,6 +124,8 @@ func followLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients
 
 	cmd.PrintErrln("Connected. Streaming logs (press Ctrl+C to stop)...")
 
+	sampleWarningShown := false
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -145,6 +147,12 @@ func followLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients
 				}
 
 				return fmt.Errorf("log stream for service %s/%s ended unexpectedly: %w", cluster, service, streamErr)
+			}
+
+			if log.Sampled && !sampleWarningShown {
+				cmd.PrintErrln("Warning: the service logs more than 500 entries per second, AWS sends only a sample and some entries are missing")
+
+				sampleWarningShown = true
 			}
 
 			err = printLogEntry(cmd, log)

@@ -188,6 +188,8 @@ func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGrou
 				case *types.StartLiveTailResponseStreamMemberSessionStart:
 					continue
 				case *types.StartLiveTailResponseStreamMemberSessionUpdate:
+					sampled := e.Value.SessionMetadata != nil && e.Value.SessionMetadata.Sampled
+
 					for _, logEvent := range e.Value.SessionResults {
 						if logEvent.Message == nil || logEvent.Timestamp == nil || logEvent.LogStreamName == nil {
 							continue
@@ -196,6 +198,7 @@ func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGrou
 							StreamName: *logEvent.LogStreamName,
 							Message:    *logEvent.Message,
 							Timestamp:  *logEvent.Timestamp,
+							Sampled:    sampled,
 						}
 						select {
 						case logChan <- logEntry:
