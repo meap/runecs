@@ -58,12 +58,12 @@ func getLogStreamPrefix(ctx context.Context, client *ecs.Client, taskDefinitionA
 }
 
 func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64, onLog func(LogEntry) error) error {
-	latestTaskDefArn, err := latestTaskDefinitionArn(ctx, cluster, service, clients.ECS)
+	deployedTaskDefArn, err := deployedTaskDefinitionArn(ctx, cluster, service, clients.ECS)
 	if err != nil {
-		return fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
+		return fmt.Errorf("failed to get deployed task definition for service %s: %w", service, err)
 	}
 
-	logGroup, logStreamPrefix, containerName, err := getLogStreamPrefix(ctx, clients.ECS, latestTaskDefArn)
+	logGroup, logStreamPrefix, containerName, err := getLogStreamPrefix(ctx, clients.ECS, deployedTaskDefArn)
 	if err != nil {
 		return fmt.Errorf("failed to get log configuration: %w", err)
 	}
@@ -216,12 +216,12 @@ func TailLogGroups(ctx context.Context, cwClient *cloudwatchlogs.Client, logGrou
 }
 
 func TailServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string) (<-chan LogEntry, func() error, error) {
-	latestTaskDefArn, err := latestTaskDefinitionArn(ctx, cluster, service, clients.ECS)
+	deployedTaskDefArn, err := deployedTaskDefinitionArn(ctx, cluster, service, clients.ECS)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
+		return nil, nil, fmt.Errorf("failed to get deployed task definition for service %s: %w", service, err)
 	}
 
-	logGroup, logStreamPrefix, containerName, err := getLogStreamPrefix(ctx, clients.ECS, latestTaskDefArn)
+	logGroup, logStreamPrefix, containerName, err := getLogStreamPrefix(ctx, clients.ECS, deployedTaskDefArn)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get log configuration: %w", err)
 	}

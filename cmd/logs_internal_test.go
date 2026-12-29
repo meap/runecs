@@ -53,8 +53,7 @@ func newLiveTailServer(t *testing.T, endStream func(w http.ResponseWriter, r *ht
 			{"eventId":"1","logStreamName":"prefix/app/1","message":"first","timestamp":1000},
 			{"eventId":"2","logStreamName":"prefix/app/1","message":"second","timestamp":2000},
 			{"eventId":"3","logStreamName":"prefix/app/1","message":"third","timestamp":3000}]}`,
-		"DescribeServices":    `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`,
-		"ListTaskDefinitions": `{"taskDefinitionArns":["arn:aws:ecs:eu-west-1:1:task-definition/web:1"]}`,
+		"DescribeServices": `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`,
 		"DescribeTaskDefinition": `{"taskDefinition":{"family":"web","containerDefinitions":[{"name":"app","logConfiguration":{
 			"logDriver":"awslogs","options":{"awslogs-group":"group","awslogs-stream-prefix":"prefix"}}}]}}`,
 	}

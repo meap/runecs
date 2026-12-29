@@ -230,12 +230,15 @@ func TestFollowerKeepsCutoffAfterFailedRead(t *testing.T) {
 const (
 	firstTaskStream  = "prefix/app/first"
 	secondTaskStream = "prefix/app/second"
+
+	deployedTaskDefinition = "arn:aws:ecs:eu-west-1:1:task-definition/web:1"
 )
 
 type logPageRequest struct {
 	LogStreamNames      []string `json:"logStreamNames"`
 	LogStreamNamePrefix string   `json:"logStreamNamePrefix"`
 	NextToken           string   `json:"nextToken"`
+	TaskDefinition      string   `json:"taskDefinition"`
 }
 
 type fakeService struct {
@@ -260,10 +263,14 @@ func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch operation {
 	case "DescribeServices":
-		response = `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`
-	case "ListTaskDefinitions":
-		response = `{"taskDefinitionArns":["arn:aws:ecs:eu-west-1:1:task-definition/web:1"]}`
+		response = `{"services":[{"taskDefinition":"` + deployedTaskDefinition + `"}]}`
 	case "DescribeTaskDefinition":
+		if request.TaskDefinition != deployedTaskDefinition {
+			status, response = http.StatusBadRequest, `{"__type":"ClientException","message":"not the deployed revision"}`
+
+			break
+		}
+
 		response = `{"taskDefinition":{"family":"web","containerDefinitions":[{"name":"app","logConfiguration":{
 			"logDriver":"awslogs","options":{"awslogs-group":"group","awslogs-stream-prefix":"prefix"}}}]}}`
 	case "FilterLogEvents":

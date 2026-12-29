@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `logs` without `-f` now includes tasks that have already stopped, so it shows why a crashing service failed. It also no longer leaves out tasks of services running more than 100 of them. As with `-f`, one-off tasks started with `runecs run` are included.
+- `logs` now reads the log configuration from the task definition revision the service runs, not from the newest registered one. Previously it looked in the wrong place when a newer revision that was not deployed changed the log group, stream prefix or container name.
 - `run --wait` no longer fails after a successful task when its task definition has no CloudWatch logging configured. It prints a warning and exits according to the task's exit code.
 - `run --wait` now finds the logs of EC2 tasks that use the `awslogs` driver without `awslogs-stream-prefix`.
 - `logs` no longer cuts off the output of services that logged more in the last hour than CloudWatch returns in one page.
