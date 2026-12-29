@@ -134,6 +134,8 @@ func runHandler(cmd *cobra.Command, args []string) error {
 		cmd.Println("Warning: the task definition has no CloudWatch logging configured, task output will not be shown")
 	}
 
+	cmd.PrintErrln("Waiting for task to complete... Press CTRL+C to stop waiting (task will continue running).")
+
 	waitErr := ecs.WaitForTask(ctx, clients, cluster, result, func(entry ecs.LogEntry) {
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), entry.StreamName, entry.Message)
 	})
