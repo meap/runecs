@@ -230,20 +230,22 @@ func TestFollowerKeepsCutoffAfterFailedRead(t *testing.T) {
 const (
 	firstTaskStream  = "prefix/app/first"
 	secondTaskStream = "prefix/app/second"
+
+	deployedTaskDefinition = "arn:aws:ecs:eu-west-1:1:task-definition/web:1"
 )
 
 type logPageRequest struct {
 	LogStreamNames      []string `json:"logStreamNames"`
 	LogStreamNamePrefix string   `json:"logStreamNamePrefix"`
 	NextToken           string   `json:"nextToken"`
+	TaskDefinition      string   `json:"taskDefinition"`
 }
 
-type fakeServiceWithTwoTasks struct {
-	logPage         func(r *http.Request, request logPageRequest) (int, string)
-	existingStreams []string
+type fakeService struct {
+	logPage func(r *http.Request, request logPageRequest) (int, string)
 }
 
-func (f *fakeServiceWithTwoTasks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return
@@ -261,21 +263,20 @@ func (f *fakeServiceWithTwoTasks) ServeHTTP(w http.ResponseWriter, r *http.Reque
 
 	switch operation {
 	case "DescribeServices":
-		response = `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`
-	case "ListTaskDefinitions":
-		response = `{"taskDefinitionArns":["arn:aws:ecs:eu-west-1:1:task-definition/web:1"]}`
+		response = `{"services":[{"taskDefinition":"` + deployedTaskDefinition + `"}]}`
 	case "DescribeTaskDefinition":
+		if request.TaskDefinition != deployedTaskDefinition {
+			status, response = http.StatusBadRequest, `{"__type":"ClientException","message":"not the deployed revision"}`
+
+			break
+		}
+
 		response = `{"taskDefinition":{"family":"web","containerDefinitions":[{"name":"app","logConfiguration":{
 			"logDriver":"awslogs","options":{"awslogs-group":"group","awslogs-stream-prefix":"prefix"}}}]}}`
-	case "ListTasks":
-		response = `{"taskArns":["arn:aws:ecs:eu-west-1:1:task/c/first","arn:aws:ecs:eu-west-1:1:task/c/second"]}`
-	case "DescribeLogStreams":
-		response = `{"logStreams":[]}`
-		if slices.Contains(f.existingStreams, request.LogStreamNamePrefix) {
-			response = `{"logStreams":[{"logStreamName":"` + request.LogStreamNamePrefix + `"}]}`
-		}
 	case "FilterLogEvents":
 		status, response = f.logPage(r, request)
+	default:
+		status, response = http.StatusBadRequest, `{"__type":"InvalidAction","message":"unexpected operation"}`
 	}
 
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
@@ -283,7 +284,7 @@ func (f *fakeServiceWithTwoTasks) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	_, _ = w.Write([]byte(response))
 }
 
-func streamTestServiceLogs(ctx context.Context, t *testing.T, fake *fakeServiceWithTwoTasks, messages *[]string) error {
+func streamTestServiceLogs(ctx context.Context, t *testing.T, fake *fakeService, messages *[]string) error {
 	t.Helper()
 
 	server := httptest.NewServer(fake)
@@ -301,15 +302,15 @@ func logPageJSON(stream, message, nextToken string) string {
 		`","message":"` + message + `","timestamp":1}]}`
 }
 
-func TestStreamServiceLogsReadsAllTasksTogetherPageByPage(t *testing.T) {
+func TestStreamServiceLogsReadsRunningAndStoppedTasksPageByPage(t *testing.T) {
 	t.Parallel()
 
 	messages := &[]string{}
 	emittedBeforeSecondPage := 0
 
-	err := streamTestServiceLogs(t.Context(), t, &fakeServiceWithTwoTasks{
+	err := streamTestServiceLogs(t.Context(), t, &fakeService{
 		logPage: func(_ *http.Request, request logPageRequest) (int, string) {
-			if !slices.Equal(request.LogStreamNames, []string{firstTaskStream, secondTaskStream}) {
+			if request.LogStreamNamePrefix != "prefix/app/" {
 				return http.StatusBadRequest, `{"__type":"InvalidParameterException"}`
 			}
 
@@ -342,8 +343,7 @@ func TestStreamServiceLogsFailsWhenLaterPageFails(t *testing.T) {
 
 			messages := &[]string{}
 
-			err := streamTestServiceLogs(t.Context(), t, &fakeServiceWithTwoTasks{
-				existingStreams: []string{firstTaskStream},
+			err := streamTestServiceLogs(t.Context(), t, &fakeService{
 				logPage: func(_ *http.Request, request logPageRequest) (int, string) {
 					if request.NextToken == "" {
 						return http.StatusOK, logPageJSON(firstTaskStream, "hello", "more")
@@ -367,7 +367,7 @@ func TestStreamServiceLogsStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	err := streamTestServiceLogs(ctx, t, &fakeServiceWithTwoTasks{
+	err := streamTestServiceLogs(ctx, t, &fakeService{
 		logPage: func(r *http.Request, request logPageRequest) (int, string) {
 			if request.NextToken == "" {
 				return http.StatusOK, logPageJSON(firstTaskStream, "hello", "more")
@@ -382,26 +382,4 @@ func TestStreamServiceLogsStopsWhenCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got error %v, want context.Canceled", err)
 	}
-}
-
-func TestStreamServiceLogsSkipsMissingStream(t *testing.T) {
-	t.Parallel()
-
-	messages := &[]string{}
-
-	err := streamTestServiceLogs(t.Context(), t, &fakeServiceWithTwoTasks{
-		existingStreams: []string{secondTaskStream},
-		logPage: func(_ *http.Request, request logPageRequest) (int, string) {
-			if slices.Contains(request.LogStreamNames, firstTaskStream) {
-				return http.StatusBadRequest, `{"__type":"ResourceNotFoundException","message":"missing"}`
-			}
-
-			return http.StatusOK, logPageJSON(secondTaskStream, "hello", "")
-		},
-	}, messages)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	assertMessages(t, messages, "hello")
 }

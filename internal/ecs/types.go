@@ -48,6 +48,7 @@ type LogEntry struct {
 	StreamName string
 	Message    string
 	Timestamp  int64
+	Sampled    bool
 }
 
 // ExecuteResult contains the result of task execution

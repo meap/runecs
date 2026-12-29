@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path"
 	"syscall"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/meap/runecs/internal/ecs"
 	"github.com/spf13/cobra"
 )
+
+const shortTaskIDLength = 8
 
 var boldStyle = lipgloss.NewStyle().Bold(true)
 
@@ -58,10 +61,16 @@ func logsHandler(cmd *cobra.Command, args []string) error {
 	return showLogs(cmd, ctx, clients, cluster, service)
 }
 
+func shortTaskID(logStreamName string) string {
+	taskID := path.Base(logStreamName)
+
+	return taskID[:min(len(taskID), shortTaskIDLength)]
+}
+
 func printLogEntry(cmd *cobra.Command, entry ecs.LogEntry) error {
 	timestamp := time.UnixMilli(entry.Timestamp).Format("2006-01-02 15:04:05")
 
-	_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", timestamp, entry.Message)
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s\n", timestamp, shortTaskID(entry.StreamName), entry.Message)
 	if err != nil {
 		return fmt.Errorf("failed to write log entry: %w", err)
 	}
@@ -115,6 +124,8 @@ func followLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients
 
 	cmd.PrintErrln("Connected. Streaming logs (press Ctrl+C to stop)...")
 
+	sampleWarningShown := false
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -136,6 +147,12 @@ func followLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients
 				}
 
 				return fmt.Errorf("log stream for service %s/%s ended unexpectedly: %w", cluster, service, streamErr)
+			}
+
+			if log.Sampled && !sampleWarningShown {
+				cmd.PrintErrln("Warning: the service logs more than 500 entries per second, AWS sends only a sample and some entries are missing")
+
+				sampleWarningShown = true
 			}
 
 			err = printLogEntry(cmd, log)

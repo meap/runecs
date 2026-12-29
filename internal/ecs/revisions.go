@@ -35,7 +35,7 @@ func getFamilies(ctx context.Context, familyPrefix string, svc *ecs.Client) ([]s
 	return response.Families, nil
 }
 
-func getFamilyPrefix(ctx context.Context, cluster, service string, svc *ecs.Client) (string, error) {
+func deployedTaskDefinitionArn(ctx context.Context, cluster, service string, svc *ecs.Client) (string, error) {
 	serviceResponse, err := svc.DescribeServices(ctx, &ecs.DescribeServicesInput{
 		Cluster:  &cluster,
 		Services: []string{service},
@@ -49,8 +49,21 @@ func getFamilyPrefix(ctx context.Context, cluster, service string, svc *ecs.Clie
 		return "", fmt.Errorf("failed to get service information: %w", err)
 	}
 
+	if serviceInfo.TaskDefinition == nil {
+		return "", fmt.Errorf("service %s has no task definition", service)
+	}
+
+	return *serviceInfo.TaskDefinition, nil
+}
+
+func getFamilyPrefix(ctx context.Context, cluster, service string, svc *ecs.Client) (string, error) {
+	deployedTaskDefArn, err := deployedTaskDefinitionArn(ctx, cluster, service, svc)
+	if err != nil {
+		return "", err
+	}
+
 	response, err := svc.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
-		TaskDefinition: serviceInfo.TaskDefinition,
+		TaskDefinition: &deployedTaskDefArn,
 	})
 
 	if err != nil {

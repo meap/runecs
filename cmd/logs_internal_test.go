@@ -49,13 +49,11 @@ func newLiveTailServer(t *testing.T, endStream func(w http.ResponseWriter, r *ht
 	t.Helper()
 
 	responses := map[string]string{
-		"ListTasks": `{"taskArns":["arn:aws:ecs:eu-west-1:1:task/c/1"]}`,
 		"FilterLogEvents": `{"events":[
 			{"eventId":"1","logStreamName":"prefix/app/1","message":"first","timestamp":1000},
 			{"eventId":"2","logStreamName":"prefix/app/1","message":"second","timestamp":2000},
 			{"eventId":"3","logStreamName":"prefix/app/1","message":"third","timestamp":3000}]}`,
-		"DescribeServices":    `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`,
-		"ListTaskDefinitions": `{"taskDefinitionArns":["arn:aws:ecs:eu-west-1:1:task-definition/web:1"]}`,
+		"DescribeServices": `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`,
 		"DescribeTaskDefinition": `{"taskDefinition":{"family":"web","containerDefinitions":[{"name":"app","logConfiguration":{
 			"logDriver":"awslogs","options":{"awslogs-group":"group","awslogs-stream-prefix":"prefix"}}}]}}`,
 	}
@@ -74,7 +72,7 @@ func newLiveTailServer(t *testing.T, endStream func(w http.ResponseWriter, r *ht
 			writeStreamMessage(t, w, "event", "initial-response", `{}`)
 			writeStreamMessage(t, w, "event", "sessionStart", `{}`)
 			writeStreamMessage(t, w, "event", "sessionUpdate",
-				`{"sessionResults":[{"logStreamName":"prefix/app/1","message":"hello","timestamp":1000}]}`)
+				`{"sessionResults":[{"logStreamName":"prefix/app/0123456789abcdef","message":"hello","timestamp":1000}]}`)
 
 			_ = http.NewResponseController(w).Flush()
 
@@ -127,7 +125,7 @@ func followTestLogs(ctx context.Context, t *testing.T, stdout io.Writer, endStre
 func assertOnlyLogEntryOnStdout(t *testing.T, stdout string) {
 	t.Helper()
 
-	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, " hello\n") {
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, " 01234567 hello\n") {
 		t.Fatalf("got stdout %q, want only the log entry", stdout)
 	}
 }
@@ -242,5 +240,40 @@ func TestShowLogsStopsWhenOutputCannotBeWritten(t *testing.T) {
 
 	if stdout.attempts != 2 {
 		t.Fatalf("got %d write attempts, want 2", stdout.attempts)
+	}
+}
+
+func TestFollowLogsWarnsOnceWhenLogsAreSampled(t *testing.T) {
+	t.Parallel()
+
+	for sampled, wantWarnings := range map[string]int{"true": 1, "false": 0} {
+		t.Run("sampled "+sampled, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+			cmd := newLogsCommand()
+			cmd.SetOut(stdout)
+			cmd.SetErr(stderr)
+
+			server := newLiveTailServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				for range 2 {
+					writeStreamMessage(t, w, "event", "sessionUpdate", `{"sessionMetadata":{"sampled":`+sampled+`},
+						"sessionResults":[{"logStreamName":"prefix/app/1","message":"busy","timestamp":1000}]}`)
+				}
+			})
+
+			err := followLogs(cmd, t.Context(), newLiveTailClients(t, server), "c", "web")
+			if !errors.Is(err, errLogStreamDisconnected) {
+				t.Fatalf("got error %v, want %v", err, errLogStreamDisconnected)
+			}
+
+			if got := strings.Count(stderr.String(), "only a sample"); got != wantWarnings {
+				t.Fatalf("got %d warnings, want %d", got, wantWarnings)
+			}
+
+			if got := strings.Count(stdout.String(), " busy\n"); got != 2 {
+				t.Fatalf("got %d entries on stdout, want 2", got)
+			}
+		})
 	}
 }
