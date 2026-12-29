@@ -59,7 +59,7 @@ func getLogStreamPrefix(ctx context.Context, client *ecs.Client, taskDefinitionA
 	return logGroup, logStreamPrefix, containerName, nil
 }
 
-func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64, onLog func(LogEntry)) error {
+func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, service string, startTime *int64, onLog func(LogEntry) error) error {
 	latestTaskDefArn, err := latestTaskDefinitionArn(ctx, cluster, service, clients.ECS)
 	if err != nil {
 		return fmt.Errorf("failed to get latest task definition for service %s: %w", service, err)
@@ -103,10 +103,10 @@ func StreamServiceLogs(ctx context.Context, clients *AWSClients, cluster, servic
 	}
 
 	emitted := false
-	emit := func(_ string, entry LogEntry) {
+	emit := func(_ string, entry LogEntry) error {
 		emitted = true
 
-		onLog(entry)
+		return onLog(entry)
 	}
 
 	err = forEachLogEvent(ctx, clients.CloudWatchLogs, logGroup, logStreamNames, startTime, emit)
@@ -144,7 +144,7 @@ func existingLogStreams(ctx context.Context, cwClient *cloudwatchlogs.Client, lo
 	return existingNames, nil
 }
 
-func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup string, logStreamNames []string, startTime *int64, handle func(eventID string, entry LogEntry)) error {
+func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGroup string, logStreamNames []string, startTime *int64, handle func(eventID string, entry LogEntry) error) error {
 	paginator := cloudwatchlogs.NewFilterLogEventsPaginator(cwClient, &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName:   aws.String(logGroup),
 		LogStreamNames: logStreamNames,
@@ -162,11 +162,14 @@ func forEachLogEvent(ctx context.Context, cwClient *cloudwatchlogs.Client, logGr
 				continue
 			}
 
-			handle(aws.ToString(event.EventId), LogEntry{
+			err = handle(aws.ToString(event.EventId), LogEntry{
 				StreamName: *event.LogStreamName,
 				Message:    *event.Message,
 				Timestamp:  *event.Timestamp,
 			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 
@@ -203,14 +206,16 @@ func (f *taskLogFollower) emitRemaining(ctx context.Context) error {
 }
 
 func (f *taskLogFollower) emitUnseenSince(ctx context.Context, since int64) error {
-	return forEachLogEvent(ctx, f.client, f.logGroup, []string{f.logStreamName}, &since, func(eventID string, entry LogEntry) {
+	return forEachLogEvent(ctx, f.client, f.logGroup, []string{f.logStreamName}, &since, func(eventID string, entry LogEntry) error {
 		if _, seen := f.seenEventIDs[eventID]; seen {
-			return
+			return nil
 		}
 
 		f.seenEventIDs[eventID] = struct{}{}
 		f.readUpTo = max(f.readUpTo, entry.Timestamp)
 		f.onLog(entry)
+
+		return nil
 	})
 }
 

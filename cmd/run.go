@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -136,8 +137,14 @@ func runHandler(cmd *cobra.Command, args []string) error {
 
 	cmd.PrintErrln("Waiting for task to complete... Press CTRL+C to stop waiting (task will continue running).")
 
+	var writeErr error
+
 	waitErr := ecs.WaitForTask(ctx, clients, cluster, result, func(entry ecs.LogEntry) {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), entry.StreamName, entry.Message)
+		if writeErr != nil {
+			return
+		}
+
+		_, writeErr = fmt.Fprintln(cmd.OutOrStdout(), entry.StreamName, entry.Message)
 	})
 
 	if result.Finished && result.HasCloudWatchLogs() && result.LogStreamName == "" {
@@ -148,11 +155,15 @@ func runHandler(cmd *cobra.Command, args []string) error {
 		cmd.Printf("Task %s finished\n", result.TaskArn)
 	}
 
-	if waitErr != nil {
-		return fmt.Errorf("failed to execute command: %w", waitErr)
+	if writeErr != nil {
+		writeErr = fmt.Errorf("task output is incomplete, failed to write log entry: %w", writeErr)
 	}
 
-	return nil
+	if waitErr != nil {
+		waitErr = fmt.Errorf("failed to execute command: %w", waitErr)
+	}
+
+	return errors.Join(waitErr, writeErr)
 }
 
 func init() {

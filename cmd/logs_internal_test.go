@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,11 @@ func newLiveTailServer(t *testing.T, endStream func(w http.ResponseWriter, r *ht
 	t.Helper()
 
 	responses := map[string]string{
+		"ListTasks": `{"taskArns":["arn:aws:ecs:eu-west-1:1:task/c/1"]}`,
+		"FilterLogEvents": `{"events":[
+			{"eventId":"1","logStreamName":"prefix/app/1","message":"first","timestamp":1000},
+			{"eventId":"2","logStreamName":"prefix/app/1","message":"second","timestamp":2000},
+			{"eventId":"3","logStreamName":"prefix/app/1","message":"third","timestamp":3000}]}`,
 		"DescribeServices":    `{"services":[{"taskDefinition":"arn:aws:ecs:eu-west-1:1:task-definition/web:1"}]}`,
 		"ListTaskDefinitions": `{"taskDefinitionArns":["arn:aws:ecs:eu-west-1:1:task-definition/web:1"]}`,
 		"DescribeTaskDefinition": `{"taskDefinition":{"family":"web","containerDefinitions":[{"name":"app","logConfiguration":{
@@ -191,4 +197,50 @@ func TestFollowLogsSucceedsWhenCancelled(t *testing.T) {
 	}
 
 	assertOnlyLogEntryOnStdout(t, stdout.String())
+}
+
+var errDiskFull = errors.New("no space left on device")
+
+type fullDisk struct {
+	remainingWrites int
+	attempts        int
+}
+
+func (d *fullDisk) Write(p []byte) (int, error) {
+	d.attempts++
+
+	if d.remainingWrites == 0 {
+		return 0, errDiskFull
+	}
+
+	d.remainingWrites--
+
+	return len(p), nil
+}
+
+func TestFollowLogsStopsWhenOutputCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	err := followTestLogs(t.Context(), t, &fullDisk{}, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("got error %v, want %v", err, errDiskFull)
+	}
+}
+
+func TestShowLogsStopsWhenOutputCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	stdout := &fullDisk{remainingWrites: 1}
+	cmd := newLogsCommand()
+	cmd.SetOut(stdout)
+	cmd.SetErr(io.Discard)
+
+	err := showLogs(cmd, t.Context(), newLiveTailClients(t, newLiveTailServer(t, nil)), "c", "web")
+	if !errors.Is(err, errDiskFull) || !strings.Contains(err.Error(), "stopped after 1 entries") {
+		t.Fatalf("got error %v, want incomplete output after 1 entry", err)
+	}
+
+	if stdout.attempts != 2 {
+		t.Fatalf("got %d write attempts, want 2", stdout.attempts)
+	}
 }

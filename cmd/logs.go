@@ -58,9 +58,15 @@ func logsHandler(cmd *cobra.Command, args []string) error {
 	return showLogs(cmd, ctx, clients, cluster, service)
 }
 
-func printLogEntry(cmd *cobra.Command, entry ecs.LogEntry) {
+func printLogEntry(cmd *cobra.Command, entry ecs.LogEntry) error {
 	timestamp := time.UnixMilli(entry.Timestamp).Format("2006-01-02 15:04:05")
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", timestamp, entry.Message)
+
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", timestamp, entry.Message)
+	if err != nil {
+		return fmt.Errorf("failed to write log entry: %w", err)
+	}
+
+	return nil
 }
 
 func showLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients, cluster, service string) error {
@@ -69,10 +75,15 @@ func showLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients, 
 	oneHourAgo := time.Now().Add(-time.Hour).Unix() * 1000
 	displayedCount := 0
 
-	err := ecs.StreamServiceLogs(ctx, clients, cluster, service, &oneHourAgo, func(log ecs.LogEntry) {
-		printLogEntry(cmd, log)
+	err := ecs.StreamServiceLogs(ctx, clients, cluster, service, &oneHourAgo, func(log ecs.LogEntry) error {
+		err := printLogEntry(cmd, log)
+		if err != nil {
+			return err
+		}
 
 		displayedCount++
+
+		return nil
 	})
 	if err != nil && displayedCount > 0 {
 		return fmt.Errorf("log output for service %s/%s is incomplete, stopped after %d entries: %w", cluster, service, displayedCount, err)
@@ -127,7 +138,10 @@ func followLogs(cmd *cobra.Command, ctx context.Context, clients *ecs.AWSClients
 				return fmt.Errorf("log stream for service %s/%s ended unexpectedly: %w", cluster, service, streamErr)
 			}
 
-			printLogEntry(cmd, log)
+			err = printLogEntry(cmd, log)
+			if err != nil {
+				return err
+			}
 		}
 	}
 }

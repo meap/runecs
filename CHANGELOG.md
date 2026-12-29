@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `logs` no longer cuts off the output of services that logged more in the last hour than CloudWatch returns in one page.
 - `logs` now fails with the underlying error when CloudWatch logs cannot be read completely (e.g. missing permissions or throttling). Entries printed before the failure stay on screen and the error says that the output is incomplete. Previously it ignored the error and could report that no logs were found.
 - `logs -f` now fails with the reason when the log stream ends unexpectedly (e.g. the connection drops or AWS closes the session after three hours). Previously it exited with status 0. Stopping it with Ctrl+C still exits with status 0.
-- `logs` and `run --wait` now print log entries to stdout instead of stderr, so they can be piped and redirected. Status messages go to stderr.
+- `logs` and `run --wait` now print log entries to stdout instead of stderr, so they can be piped and redirected. Status messages go to stderr. If an entry cannot be written (e.g. the disk is full), the command fails; `run --wait` still waits for the task to finish first.
 - `runecs version` in the Docker image now prints the release version instead of "No version provided".
 - `runecs version` now prints the release version when runecs was installed with `go install`, instead of "No version provided".
 
