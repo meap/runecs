@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - macOS and Linux users can now install runecs without Homebrew: `curl -fsSL https://runecs.org/install.sh | sh`. The script verifies the release checksum and installs to `~/.local/bin`, or to `RUNECS_INSTALL_DIR` if set. Run it again to update.
 - `run --wait` now prints the task's logs while the task is running, instead of only after it finishes.
 - runecs now tells you when a newer version is available. The notice is printed to stderr after the command finishes, and only in a terminal. It is turned off when the `CI` environment variable is set.
-- `logs` now shows a short task ID in every entry, so the output of different tasks can be told apart.
+- `logs` now shows a short task ID in every entry, so the output of different tasks can be told apart. **This changes the output format:** the ID is a new column between the time and the message (`2026-12-14 12:08:17 3f9a1c72 message`), so scripts that parse the output need an update.
 - `logs -f` now prints a warning to stderr when the service logs more than 500 entries per second. AWS then sends only a sample, which previously went unnoticed.
 
 ### Fixed
