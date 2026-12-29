@@ -49,7 +49,6 @@ func newLiveTailServer(t *testing.T, endStream func(w http.ResponseWriter, r *ht
 	t.Helper()
 
 	responses := map[string]string{
-		"ListTasks": `{"taskArns":["arn:aws:ecs:eu-west-1:1:task/c/1"]}`,
 		"FilterLogEvents": `{"events":[
 			{"eventId":"1","logStreamName":"prefix/app/1","message":"first","timestamp":1000},
 			{"eventId":"2","logStreamName":"prefix/app/1","message":"second","timestamp":2000},
@@ -74,7 +73,7 @@ func newLiveTailServer(t *testing.T, endStream func(w http.ResponseWriter, r *ht
 			writeStreamMessage(t, w, "event", "initial-response", `{}`)
 			writeStreamMessage(t, w, "event", "sessionStart", `{}`)
 			writeStreamMessage(t, w, "event", "sessionUpdate",
-				`{"sessionResults":[{"logStreamName":"prefix/app/1","message":"hello","timestamp":1000}]}`)
+				`{"sessionResults":[{"logStreamName":"prefix/app/0123456789abcdef","message":"hello","timestamp":1000}]}`)
 
 			_ = http.NewResponseController(w).Flush()
 
@@ -127,7 +126,7 @@ func followTestLogs(ctx context.Context, t *testing.T, stdout io.Writer, endStre
 func assertOnlyLogEntryOnStdout(t *testing.T, stdout string) {
 	t.Helper()
 
-	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, " hello\n") {
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, " 01234567 hello\n") {
 		t.Fatalf("got stdout %q, want only the log entry", stdout)
 	}
 }
